@@ -55,3 +55,12 @@ def set_accessible_name(window: wx.Window, name: str) -> None:
             # Certains contrôles ne supportent pas SetName sur l'objet
             # accessible ; SetName sur la fenêtre suffit dans ce cas.
             pass
+
+
+def touche_repetee(event) -> bool:
+    """
+    Vrai si la touche est gardée enfoncée : une longue pression sur Entrée ne
+    doit pas appliquer plusieurs corrections. C'est le bit 30 de Windows ;
+    event.IsAutoRepeat() n'est pas toujours initialisé.
+    """
+    return bool(event.GetRawKeyFlags() & 1 << 30)

@@ -25,6 +25,12 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 | 16 | F9, « Valider », puis Espace aussitôt | « Validation annulée » |
 | 17 | Menu Outils, « Contrastes des couleurs », puis flèches | Le verdict, le contraste, les deux couleurs et la page |
 | 18 | Dans cette boîte, « Proposer un texte plus contrasté » | La couleur trouvée et son contraste |
+| 19 | F3, puis flèches | Le problème, l'endroit et la gravité |
+| 20 | Entrée sur une image sans description | « Texte alternatif », champ de saisie |
+| 21 | Écrire, puis Entrée, s'il reste une autre image | « Appliqué », le nombre restant et l'image suivante |
+| 22 | Même chose sur la dernière image | « Appliqué », le nombre restant, puis la ligne suivante de la liste |
+| 23 | Échap depuis le champ | Le retour à la liste |
+| 24 | Ctrl+Z dans la liste | « Annulé », puis le problème revenu |
 
 À vérifier aussi, sans lecteur d'écran :
 

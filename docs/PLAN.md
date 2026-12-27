@@ -126,7 +126,7 @@ Ce chiffre demande une lecture prudente :
 
 L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERFACE.md](INTERFACE.md). À faire avant l'installateur et la traduction : ils porteraient sinon sur des écrans qui vont changer.
 
-- [ ] Corriger un problème sur place, puis passer au suivant.
+- [x] Corriger un problème sur place, puis passer au suivant (onglet « À corriger », F3). Reste à l'essayer avec un lecteur d'écran.
 - [ ] Remplacer les onglets par une liste de vues ; accueil et documents récents.
 - [ ] Juger les critères un par un ; une seule boîte pour livrer.
 - [ ] Nouvel aspect, avec prise en charge du contraste élevé.

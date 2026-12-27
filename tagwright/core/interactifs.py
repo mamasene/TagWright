@@ -32,6 +32,7 @@ class Interactif:
     description: str           # celle du document, ou ""
     proposition: str           # déduite de la page, ou ""
     detail: str                # destination, ou nom et nature du champ
+    objgen: tuple = (0, 0)     # l'annotation dans le document
 
 
 def lister(pdf, pages) -> list:
@@ -68,7 +69,8 @@ def lister(pdf, pages) -> list:
             element = index_struct.get(a.objgen) if a.is_indirect else None
             resultat.append(Interactif(
                 p, rang, genre, _dans(pdf, element, _ROLES[genre]),
-                description, proposition, detail))
+                description, proposition, detail,
+                a.objgen if a.is_indirect else (0, 0)))
     return resultat
 
 
@@ -235,6 +237,13 @@ def baliser(pdf, pages, descriptions: dict) -> dict:
         if a_baliser:
             _baliser_page(pdf, p, pages[p], a_baliser, compte)
     return compte
+
+
+def decrire(pdf, page, rang, texte) -> None:
+    """Écrit la description d'un seul lien ou champ, sans rien baliser."""
+    annotation = pdf.pages[page].obj.Annots[rang]
+    genre = CHAMP if annotation.get("/Subtype") == Name.Widget else LIEN
+    _decrire(annotation, genre, texte)
 
 
 def _annotation(pdf, it):

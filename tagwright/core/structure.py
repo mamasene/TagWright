@@ -75,6 +75,8 @@ class Probleme:
     correction: str = ""
     priorite: int = regles.MAJEUR
     source: str = "TagWright"         # ou "veraPDF"
+    court: str = ""                   # quelques mots, pour une liste
+    objet: Optional[tuple] = None     # objgen du lien ou du champ en cause
 
 
 @dataclass
@@ -283,7 +285,7 @@ def _auditer(rapport, pdf, validations=None):
                 role=n.role if n is not None else "",
                 texte=(n.texte if n is not None else "") or c.texte,
                 _noeud=n, regle=r.id, correction=r.correction,
-                priorite=r.priorite,
+                priorite=r.priorite, court=c.court, objet=c.objet,
                 page=c.page if c.page is not None
                 else getattr(n, "page", None)))
     if rapport.verdict is not None:

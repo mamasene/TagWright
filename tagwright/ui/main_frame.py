@@ -16,7 +16,9 @@ from ..core.structure import lire_structure
 from .tag_tree_panel import TagTreePanel
 from .properties_panel import PropertiesPanel
 from .metadata_panel import MetadataPanel
+from .actions_corriger import ActionsCorriger
 from .audit_panel import AuditPanel
+from .corriger_panel import CorrigerPanel
 from .verapdf_panel import VeraPDFPanel
 from .a11y import announce, indiquer
 from .apercu_panel import ApercuPanel
@@ -27,6 +29,7 @@ from .lecture_panel import LecturePanel
 ID_FOCUS_META = wx.NewIdRef()
 ID_FOCUS_ARBRE = wx.NewIdRef()
 ID_FOCUS_AUDIT = wx.NewIdRef()
+ID_FOCUS_CORRIGER = wx.NewIdRef()
 ID_FOCUS_VERAPDF = wx.NewIdRef()
 ID_ENREGISTRER_SOUS = wx.NewIdRef()
 ID_ECRASER = wx.NewIdRef()
@@ -140,6 +143,8 @@ class MainFrame(wx.Frame):
         barre.Append(menu_outils, "&Outils")
 
         menu_affichage = wx.Menu()
+        menu_affichage.Append(ID_FOCUS_CORRIGER,
+                              "Aller aux problèmes à &corriger\tF3")
         menu_affichage.Append(ID_FOCUS_META, "Aller aux &métadonnées\tF5")
         menu_affichage.Append(ID_FOCUS_ARBRE, "Aller à l'&arbre\tF6")
         menu_affichage.Append(ID_FOCUS_AUDIT, "Aller à l'a&udit\tF8")
@@ -188,6 +193,7 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self._sur_focus_lecture, id=ID_FOCUS_LECTURE)
         self.Bind(wx.EVT_MENU, self._sur_apercu, id=ID_APERCU)
         for identifiant, action in (
+                (ID_FOCUS_CORRIGER, self._aller_a_corriger),
                 (ID_PARCOURS, self.corrections.parcours),
                 (ID_LISTES, self.corrections.detecter_listes),
                 (ID_LIENS, self.corrections.liens),
@@ -292,6 +298,11 @@ class MainFrame(wx.Frame):
         self.lecture_panel = LecturePanel(
             self.notebook, on_aller_au_noeud=self._aller_au_noeud)
         self.notebook.AddPage(self.lecture_panel, "Ordre de lecture")
+
+        # Onglet 6 : un problème, son emplacement et sa correction ensemble
+        self.corriger_panel = CorrigerPanel(
+            self.notebook, ActionsCorriger(self))
+        self.notebook.AddPage(self.corriger_panel, "À corriger")
         self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._sur_onglet)
 
         if reglages.lire("apercu", False):
@@ -308,6 +319,10 @@ class MainFrame(wx.Frame):
         if not self._lecture_a_jour:
             self.lecture_panel.charger(self.corrections.lignes_de_lecture())
             self._lecture_a_jour = True
+
+    def _aller_a_corriger(self):
+        self.notebook.SetSelection(5)
+        self.corriger_panel.focus_liste()
 
     def _sur_focus_lecture(self, event):
         self.notebook.SetSelection(4)
@@ -395,7 +410,8 @@ class MainFrame(wx.Frame):
             f"Ouvert : {self.doc.nom_fichier} — "
             f"{self.doc.nombre_pages} page(s) — {nb} problème(s) à traiter"
         )
-        announce(f"PDF ouvert. {_a_traiter(nb)}.")
+        announce(f"PDF ouvert. {_a_traiter(nb)}."
+                 + (" F3 pour les corriger." if nb else ""))
         if self.doc.validations.fichier_modifie:
             wx.MessageBox(
                 "Ce PDF a changé depuis vos derniers jugements. Ils sont "
@@ -431,6 +447,7 @@ class MainFrame(wx.Frame):
 
     def _charger_audit(self):
         self.audit_panel.charger_rapport(self._rapport, self.doc.validations)
+        self.corriger_panel.charger(self._rapport.problemes, self.doc.chemin)
 
     def _verdict_actuel(self):
         """Le verdict veraPDF s'il vaut pour l'état actuel, sinon None."""
@@ -454,6 +471,10 @@ class MainFrame(wx.Frame):
         self._recalculer_audit()
 
     def _sur_jugement(self, cle, question, details):
+        self._juger(cle, question, details)
+        self.audit_panel.liste.SetFocus()
+
+    def _juger(self, cle, question, details):
         """L'auditeur se prononce sur un critère, ou sur tout le document."""
         from .jugement_dialog import JugementDialog
         validations = self.doc.validations
@@ -469,7 +490,6 @@ class MainFrame(wx.Frame):
         validations.juger(cle, verdict, commentaire)
         self._enregistrer_jugements()
         self._recalculer_audit()
-        self.audit_panel.liste.SetFocus()
 
     def _enregistrer_jugements(self):
         try:
@@ -554,7 +574,6 @@ class MainFrame(wx.Frame):
             self._dire_aucun_doc()
             return
         from ..core import tableaux as mod_tableaux
-        from .tableau_dialog import TableauDialog
 
         trouves = mod_tableaux.trouver_tableaux(self._rapport.racine)
         if not trouves:
@@ -595,7 +614,10 @@ class MainFrame(wx.Frame):
                 if dlg.ShowModal() != wx.ID_OK:
                     return
                 cible = trouves[dlg.GetSelection()]
+        self._corriger_tableau(cible)
 
+    def _corriger_tableau(self, cible):
+        from .tableau_dialog import TableauDialog
         avant = self.doc.capturer()
         dlg = TableauDialog(self, self.doc._pdf, cible, self.doc.textes())
         dlg.ShowModal()
@@ -663,7 +685,9 @@ class MainFrame(wx.Frame):
     def _annuler_ou_retablir(self, annuler):
         # Dans un champ de saisie, Ctrl+Z concerne la frappe.
         champ = wx.Window.FindFocus()
-        if isinstance(champ, wx.TextCtrl) and champ.IsEditable():
+        if isinstance(champ, wx.TextCtrl) and champ.IsEditable() and (
+                self._frappe_a_annuler(champ, annuler)
+                or not self.corriger_panel.contient(champ)):
             if annuler and champ.CanUndo():
                 champ.Undo()
             elif not annuler and champ.CanRedo():
@@ -679,14 +703,26 @@ class MainFrame(wx.Frame):
             announce(message)
             return
         noeud = self.props_panel._noeud
+        signales = self.corriger_panel.places()
+        metadonnees = self.doc.lire_metadonnees()
         libelle = self.doc.annuler() if annuler else self.doc.retablir()
+        # L'onglet Métadonnées est écrit à l'enregistrement : sans cela, il
+        # remettrait ce qu'on vient d'annuler.
+        self.metadata_panel.reporter(metadonnees,
+                                     self.doc.lire_metadonnees())
         self._marquer_modifie()
         self._recharger_structure()
+        if self.notebook.GetSelection() == 5:
+            self.corriger_panel.montrer_retour(signales)
         if self.notebook.GetSelection() == 1:
             self._selectionner_chemin(noeud._chemin if noeud else "")
         message = f"{'Annulé' if annuler else 'Rétabli'} : {libelle}"
         self.SetStatusText(message)
         announce(message)
+
+    @staticmethod
+    def _frappe_a_annuler(champ, annuler) -> bool:
+        return champ.CanUndo() if annuler else champ.CanRedo()
 
     def _sur_ouverture_menu(self, event):
         for item, mot, libelle in (
@@ -906,6 +942,7 @@ class MainFrame(wx.Frame):
         if dlg.a_modifie():
             self.doc.memoriser(avant, "Corriger les types non standard")
             self._marquer_modifie()
+            self._analyser_et_charger()
         dlg.Destroy()
 
     def _sur_analyser(self, event):
@@ -979,6 +1016,13 @@ class MainFrame(wx.Frame):
         désynchroniser l'arbre affiché et l'audit), puis on rafraîchit
         l'affichage du nœud, l'audit et les compteurs.
         """
+        self._apres_edition(noeud)
+        nb = len(self._rapport.a_traiter) if self._rapport else 0
+        self.SetStatusText(f"Modifié. {nb} problème(s) à traiter.")
+        announce(f"Appliqué. {_a_traiter(nb)}.")
+
+    def _apres_edition(self, noeud):
+        """Refait l'audit et met à jour tous les onglets, sans rien dire."""
         self._marquer_modifie()
         # TOUT l'arbre : changer le rôle d'un titre peut modifier les problèmes
         # des titres voisins.
@@ -986,10 +1030,8 @@ class MainFrame(wx.Frame):
         self._recalculer_audit()
         # Rafraîchir aussi la zone propriétés (problèmes + état validé).
         self.props_panel.afficher(
-            noeud, est_valide=self.doc.validations.est_valide(noeud))
-        nb = len(self._rapport.a_traiter) if self._rapport else 0
-        self.SetStatusText(f"Modifié. {nb} problème(s) à traiter.")
-        announce(f"Appliqué. {_a_traiter(nb)}.")
+            noeud, est_valide=noeud is not None
+            and self.doc.validations.est_valide(noeud))
 
     def _sur_figure_suivante(self, event):
         if not self.doc.est_ouvert:
@@ -1076,6 +1118,7 @@ class MainFrame(wx.Frame):
         self.audit_panel.charger_rapport(_RapportVide())
         self.verapdf_panel.reinitialiser()
         self._rapport = None
+        self.corriger_panel.charger([], None)
         self._modifie = False
         self._lecture_a_jour = False
         self.lecture_panel.charger([])

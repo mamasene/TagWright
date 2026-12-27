@@ -22,10 +22,16 @@ leur fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 ## Ce que TagWright sait faire maintenant
 
 À l'ouverture d'un PDF (Ctrl+O), TagWright lit ses métadonnées ET sa
-structure réelle, puis remplit cinq onglets.
+structure réelle, puis remplit six onglets.
 
 **Par où commencer : F4.** Le parcours guidé liste les étapes, de l'ouverture à la
 validation, dit où en est chacune et ouvre celle que vous choisissez.
+
+**Onglet À corriger** (F3) — un problème, son emplacement et sa correction
+ensemble. Flèches pour choisir un problème, Entrée pour aller au champ ou au
+bouton qui le corrige, Entrée encore pour appliquer : TagWright dit ce qui reste
+et passe au suivant. Échap revient à la liste. Ctrl+Z annule et revient au
+problème. Quand un point ne se corrige pas dans TagWright, la vue le dit.
 
 **Contrastes des couleurs** (menu Outils) : chaque association de texte et de fond
 du document, de la moins à la plus contrastée, avec les textes concernés. On peut

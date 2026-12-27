@@ -122,6 +122,19 @@ class MetadataPanel(wx.Panel):
         self.case_afficher_titre.SetValue(meta.afficher_titre)
         self._charge_en_cours = False
 
+    def reporter(self, avant, apres):
+        """
+        Reporte ce qui a changé dans le document entre deux états, sans toucher
+        à ce qui est saisi dans les autres champs.
+        """
+        for nom, controle in (
+                ("titre", self.champ_titre), ("langue", self.champ_langue),
+                ("auteur", self.champ_auteur), ("sujet", self.champ_sujet),
+                ("mots_cles", self.champ_mots_cles),
+                ("afficher_titre", self.case_afficher_titre)):
+            if getattr(avant, nom) != getattr(apres, nom):
+                controle.SetValue(getattr(apres, nom))
+
     def recuperer(self):
         """Construit un objet Metadonnees depuis les champs."""
         from ..core.metadata import Metadonnees

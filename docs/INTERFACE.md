@@ -2,7 +2,7 @@
 
 Analyse faite le 27 décembre 2026 sur la version en développement. Chaque écran a été ouvert avec un document d'essai, et le parcours au clavier relevé. Il manque l'essentiel, que seul un essai peut donner : l'avis d'auditeurs, voyants ou non.
 
-Rien de cette proposition n'est encore fait, sauf la boîte « Contrastes des couleurs ».
+Fait : la boîte « Contrastes des couleurs », et l'étape 1, « Corriger sur place ». C'est pour l'instant un sixième onglet, « À corriger » (F3) ; les autres n'ont pas changé.
 
 ## Ce qui marche, et qu'il faut garder
 
@@ -87,7 +87,7 @@ Un état s'écrit toujours en toutes lettres ; la couleur ne fait que le confirm
 
 Chaque étape laisse une application utilisable, et se termine par un essai avec NVDA.
 
-1. **Corriger sur place.** La vue « À corriger », avec le contrôle de correction à droite et le passage au problème suivant. C'est le plus grand gain.
+1. **Corriger sur place (fait).** La vue « À corriger », avec le contrôle de correction à droite et le passage au problème suivant. C'est le plus grand gain.
 2. **La nouvelle navigation.** La liste des vues remplace les onglets ; accueil et documents récents.
 3. **À juger et Livrer.** Les critères un par un, puis la boîte unique de fin.
 4. **L'aspect.** Palette, tailles, aperçu visible au départ, contraste élevé.

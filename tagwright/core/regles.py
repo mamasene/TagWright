@@ -54,6 +54,7 @@ class Constat:
     texte: str = ""
     certain: bool = True               # faux : demande un jugement humain
     court: str = ""                    # ce que l'arbre affiche sur l'élément
+    objet: Optional[tuple] = None      # objgen du lien ou du champ en cause
 
 
 @dataclass(frozen=True)
@@ -990,7 +991,8 @@ def _liens_decrits(c):
                 and not (noeud is not None and _texte(noeud.alt)):
             yield Constat(f"Page {i + 1} : lien sans description"
                           f"{_vers(a)}.", page=i, noeud=noeud,
-                          court="Lien sans description")
+                          court="Lien sans description",
+                          objet=a.objgen if a.is_indirect else None)
 
 
 _LIEN_VAGUE = re.compile(
@@ -1032,7 +1034,8 @@ def _champs(c):
             nom = _herite_champ(a, "/T")
             yield Constat(f"Page {i + 1} : champ « {nom or 'sans nom'} » sans "
                           "étiquette.", page=i, noeud=noeud,
-                          court="Champ sans étiquette")
+                          court="Champ sans étiquette",
+                          objet=a.objgen if a.is_indirect else None)
 
 
 def _herite_champ(champ, cle) -> str:
