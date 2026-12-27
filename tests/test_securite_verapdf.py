@@ -1,6 +1,5 @@
 """Lancement de veraPDF : aucun nom de fichier ne doit exécuter de commande."""
 import os
-import subprocess
 
 import pikepdf
 import pytest
@@ -38,6 +37,19 @@ def _fausse_installation(tmp_path):
     return str(bat)
 
 
+class FauxProcessus:
+    returncode = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def communicate(self, timeout=None):
+        return XML, ""
+
+
 @pytest.mark.parametrize("nom", NOMS)
 def test_nom_hostile_jamais_transmis(tmp_path, monkeypatch, nom):
     exe = _fausse_installation(tmp_path)
@@ -48,9 +60,9 @@ def test_nom_hostile_jamais_transmis(tmp_path, monkeypatch, nom):
     def faux_run(cmd, **options):
         appels.append((cmd, options))
         assert os.path.isfile(cmd[-1])
-        return subprocess.CompletedProcess(cmd, 0, XML, "")
+        return FauxProcessus()
 
-    monkeypatch.setattr(verapdf.subprocess, "run", faux_run)
+    monkeypatch.setattr(verapdf.subprocess, "Popen", faux_run)
     chemin = _pdf(tmp_path, nom)
     rapport = verapdf.valider(chemin)
 
@@ -78,3 +90,18 @@ def test_vrai_verapdf_nom_hostile(tmp_path):
     assert rapport.erreur == ""
     assert rapport.regles_echouees > 0
     assert "INJECTE" not in rapport.diagnostic.split("Sortie standard")[-1]
+
+
+def test_annulation_arrete_le_programme():
+    import subprocess
+    import sys
+    import threading
+    import time
+    annulation = threading.Event()
+    threading.Timer(0.5, annulation.set).start()
+    debut = time.monotonic()
+    with pytest.raises(verapdf.ValidationAnnulee):
+        verapdf._attendre([sys.executable, "-c", "import time; time.sleep(30)"],
+                          60, annulation, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True)
+    assert time.monotonic() - debut < 10

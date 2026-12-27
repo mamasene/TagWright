@@ -89,22 +89,24 @@ Ce chiffre demande une lecture prudente :
 
 ## Étape 3. Corriger vite et au clavier (version 0.4)
 
-- [ ] Éditer l'arbre : déplacer, fusionner, scinder, supprimer, envelopper, en gardant le ParentTree cohérent.
-- [ ] Baliser liens et champs de formulaire, avec leur description.
-- [ ] Transformer une zone détectée en vrai tableau ; gérer `RowSpan`, `ColSpan` et `Headers`.
-- [ ] Construire les listes, tables des matières et signets à partir des titres.
-- [ ] Ajouter une vue « ordre de lecture » : texte linéaire, tel qu'un lecteur d'écran le restitue.
-- [ ] Ajouter un aperçu de la page synchronisé avec l'arbre pour les auditeurs voyants, et une description textuelle équivalente (page, position, taille, couleur).
-- [ ] Proposer un parcours guidé : ouvrir, diagnostiquer, corriger par lots, vérifier, livrer.
-- [ ] Évaluer OpenDataLoader Accessure comme moteur de balisage **optionnel**, comparé au moteur interne sur le même corpus. Il demande probablement Java, comme veraPDF.
+- [x] Éditer l'arbre : déplacer, fusionner, scinder, supprimer, envelopper, en gardant le ParentTree cohérent.
+- [x] Baliser liens et champs de formulaire, avec leur description.
+- [x] Transformer une zone détectée en vrai tableau ; gérer `RowSpan`, `ColSpan` et `Headers`.
+- [x] Construire les listes, tables des matières et signets à partir des titres.
+- [x] Ajouter une vue « ordre de lecture » : texte linéaire, tel qu'un lecteur d'écran le restitue.
+- [x] Ajouter un aperçu de la page synchronisé avec l'arbre pour les auditeurs voyants, et une description textuelle équivalente (page, position, taille, couleur).
+- [x] Proposer un parcours guidé : ouvrir, diagnostiquer, corriger par lots, vérifier, livrer.
+- [ ] Évaluer OpenDataLoader PDF comme moteur de balisage **optionnel**, comparé au moteur interne sur le même corpus. Il est sous licence Apache 2.0 et demande Java. Non fait : il faut d'abord l'installer.
+- [ ] Repérer les tableaux d'après leurs traits. La détection par le texte manque ceux dont les colonnes se touchent presque, fréquents dans Word.
 
 **Accessibilité de TagWright lui-même**
 
-- [ ] Envoyer de vraies annonces au lecteur d'écran (notification UI Automation, ou client NVDA en option).
+- [x] Envoyer de vraies annonces au lecteur d'écran (notification UI Automation, ou client NVDA en option).
 - [x] Corriger Ctrl+Shift+S.
-- [ ] Corriger les lettres d'accès en double.
-- [ ] Exécuter veraPDF et les analyses en arrière-plan, avec progression et annulation.
-- [ ] Tester chaque version avec NVDA, JAWS et Narrateur, sur une grille écrite. Vérifier aussi zoom, contraste élevé et taille de police.
+- [x] Corriger les lettres d'accès en double.
+- [x] Exécuter veraPDF en arrière-plan, avec progression et annulation.
+- [ ] Pouvoir annuler aussi l'analyse et les corrections d'un très long document : elles montrent une attente, sans bouton d'arrêt.
+- [ ] Tester chaque version avec NVDA, JAWS et Narrateur, sur la [grille écrite](TESTS_LECTEURS_ECRAN.md). Vérifier aussi zoom, contraste élevé et taille de police.
 
 **Sortie :** au moins trois auditeurs, dont des utilisateurs de lecteur d'écran, corrigent un document de 20 pages jusqu'à la validation veraPDF sans aide ni autre logiciel.
 

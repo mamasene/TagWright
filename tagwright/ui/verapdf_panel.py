@@ -8,6 +8,9 @@ après avoir corrigé un document, on lance veraPDF pour confirmer la
 conformité selon la référence officielle.
 """
 
+import threading
+import time
+
 import wx
 from .a11y import announce, indiquer, set_accessible_name
 from ..core import verapdf
@@ -39,6 +42,11 @@ class VeraPDFPanel(wx.Panel):
         self._verdict_actuel = verdict_actuel
         self._dernier_diagnostic = ""
         self._dernier_rapport = None
+        self._annulation = None      # posé pendant une validation
+        self._fil = None
+        self._debut = 0.0
+        self._minuteur = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, self._sur_minuteur, self._minuteur)
         self._regles_affichees = []
         # Contextes de la règle actuellement sélectionnée (pour le saut).
         self._contextes_courants = []
@@ -57,11 +65,11 @@ class VeraPDFPanel(wx.Panel):
         self.btn_marqueur.Bind(wx.EVT_BUTTON, self._on_marqueur)
         ligne.Add(self.btn_marqueur, 0, wx.RIGHT, 6)
 
-        self.btn_config = wx.Button(self, label="&Emplacement…")
+        self.btn_config = wx.Button(self, label="E&mplacement…")
         self.btn_config.Bind(wx.EVT_BUTTON, self._on_config)
         ligne.Add(self.btn_config, 0, wx.RIGHT, 6)
 
-        self.btn_diag = wx.Button(self, label="&Diagnostic…")
+        self.btn_diag = wx.Button(self, label="Dia&gnostic…")
         self.btn_diag.Bind(wx.EVT_BUTTON, self._on_diagnostic)
         ligne.Add(self.btn_diag, 0)
         sizer.Add(ligne, 0, wx.ALL, 8)
@@ -124,7 +132,7 @@ class VeraPDFPanel(wx.Panel):
 
         # Bouton explicite : alternative garantie à la touche Entrée.
         self.btn_aller = wx.Button(
-            self, label="&Aller à l'élément"
+            self, label="A&ller à l'élément"
         )
         self.btn_aller.Bind(wx.EVT_BUTTON, self._on_aller_localisation)
         sizer.Add(self.btn_aller, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
@@ -142,6 +150,7 @@ class VeraPDFPanel(wx.Panel):
 
     def reinitialiser(self):
         """Oublie le verdict : appelé quand on ouvre ou ferme un document."""
+        self.annuler()
         self._dernier_rapport = None
         self._dernier_diagnostic = ""
         self._regles_affichees = []
@@ -199,6 +208,12 @@ class VeraPDFPanel(wx.Panel):
             announce("veraPDF configuré. Vous pouvez valider.")
 
     def _on_valider(self, event):
+        if self._annulation is not None:
+            self.annuler()
+            self.verdict.SetLabel("")
+            self.synthese.SetLabel("Validation annulée.")
+            announce("Validation annulée.")
+            return
         chemin = self._get_chemin_pdf() if self._get_chemin_pdf else None
         if not chemin:
             wx.MessageBox(
@@ -212,41 +227,68 @@ class VeraPDFPanel(wx.Panel):
             self._afficher_indisponible()
             return
 
+        self.liste.DeleteAllItems()
         self.verdict.SetLabel("Validation en cours…")
-        self.synthese.SetLabel(
-            "veraPDF analyse le document. Cela peut prendre de quelques "
-            "secondes à une minute sur un gros fichier, patientez."
-        )
-        announce("Validation veraPDF en cours, veuillez patienter.")
-        # Forcer le rafraîchissement de l'affichage avant le travail bloquant.
-        self.Update()
-        wx.GetApp().Yield()
+        self.btn_valider.SetLabel("Annuler la &validation")
+        announce("Validation veraPDF en cours. Vous pouvez continuer à "
+                 "travailler.")
+        annulation = self._annulation = threading.Event()
+        self._debut = time.monotonic()
+        self._minuteur.Start(1000)
+        self._sur_minuteur(None)
+        self._fil = threading.Thread(
+            target=self._valider_en_fond, args=(chemin, annulation),
+            daemon=True)
+        self._fil.start()
 
+    def _valider_en_fond(self, chemin, annulation):
+        rap = erreur = None
         try:
-            rap = verapdf.valider(chemin)
-        except verapdf.VeraPDFIndisponible as e:
-            self._afficher_indisponible()
-            self.synthese.SetLabel(str(e))
-            return
+            rap = verapdf.valider(chemin, annulation=annulation)
         except Exception as e:
-            # Aucune exception ne doit laisser l'écran muet.
+            erreur = e
+        if wx.GetApp() is not None:
+            wx.CallAfter(self._terminer, chemin, annulation, rap, erreur)
+
+    def _sur_minuteur(self, _event):
+        self.synthese.SetLabel(
+            f"veraPDF analyse le document depuis "
+            f"{int(time.monotonic() - self._debut)} seconde(s). Vous pouvez "
+            "continuer à travailler ou annuler.")
+
+    def annuler(self):
+        """Arrête la validation en cours, s'il y en a une."""
+        if self._annulation is None:
+            return
+        self._annulation.set()
+        self._annulation = None
+        self._minuteur.Stop()
+        self.btn_valider.SetLabel("&Valider (veraPDF)")
+
+    def _terminer(self, chemin, annulation, rap, erreur):
+        # Le document a pu être fermé, ou la validation annulée, entre-temps.
+        if not self or annulation is not self._annulation:
+            return
+        self.annuler()
+        if isinstance(erreur, verapdf.VeraPDFIndisponible):
+            self._afficher_indisponible()
+            self.synthese.SetLabel(str(erreur))
+            return
+        if erreur is not None:
+            # Aucune erreur ne doit laisser l'écran muet.
             self.verdict.SetLabel("Erreur pendant la validation")
             self.synthese.SetLabel(
-                f"La validation n'a pas pu aboutir : {e}"
-            )
-            self.liste.DeleteAllItems()
-            wx.MessageBox(
-                f"La validation veraPDF a rencontré une erreur :\n\n{e}\n\n"
-                "Vérifiez que le chemin de veraPDF est correct et que le PDF "
-                "est bien enregistré.",
-                "Erreur de validation", wx.OK | wx.ICON_ERROR,
-            )
+                f"La validation n'a pas pu aboutir : {erreur}")
             announce("La validation a échoué.")
             return
-
         self._afficher_rapport(rap, chemin)
         if self._on_validation is not None:
             self._on_validation()
+        if not rap.erreur and self._verdict_actuel is not None \
+                and self._verdict_actuel() is None:
+            self.marquer_perime()
+            announce("Le document a changé pendant la validation : ce "
+                     "verdict vaut pour le fichier enregistré.")
 
     def _afficher_indisponible(self):
         self.verdict.SetLabel("veraPDF n'est pas installé")

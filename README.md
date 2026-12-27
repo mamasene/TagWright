@@ -2,7 +2,7 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : 0.3.0, en développement.** Gardez toujours une copie de vos
+**Version actuelle : 0.4.0, en développement.** Gardez toujours une copie de vos
 documents.
 
 > **Balisage automatique : expérimental.** TagWright compare le texte, sa
@@ -13,7 +13,7 @@ documents.
 **Ce que l'audit couvre.** TagWright applique 36 contrôles automatiques et
 présente les 46 critères du référentiel RAPDF 1.1, dont la plupart demandent
 votre jugement. Il dit toujours ce qui n'a pas été contrôlé. Il ne mesure pas les
-contrastes et ne juge pas l'ordre de lecture. La liste des règles et leur
+contrastes et ne juge pas l'ordre de lecture : il vous le montre (F7). La liste des règles et leur
 fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 
 ---
@@ -21,7 +21,10 @@ fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 ## Ce que TagWright sait faire maintenant
 
 À l'ouverture d'un PDF (Ctrl+O), TagWright lit ses métadonnées ET sa
-structure réelle, puis remplit trois onglets.
+structure réelle, puis remplit cinq onglets.
+
+**Par où commencer : F4.** Le parcours guidé liste les étapes, de l'ouverture à la
+validation, dit où en est chacune et ouvre celle que vous choisissez.
 
 **Onglet Métadonnées** (Phase 1) — éditer et enregistrer :
 titre, langue (`/Lang` sur le catalogue racine), auteur, sujet, mots-clés,
@@ -31,8 +34,8 @@ et l'option « afficher le titre plutôt que le nom de fichier ».
 - chaque nœud annonce son rôle (H1, P, Figure, Table…), son libellé,
   et, s'il pose problème, un signal « PROBLÈME : … » lu par NVDA ;
 - les nœuds à problème sont aussi affichés en rouge ;
-- le panneau de propriétés (lecture seule) montre le rôle, le libellé,
-  le texte alternatif et la liste des problèmes du nœud sélectionné.
+- le panneau de propriétés montre le rôle, le libellé, l'emplacement, le texte
+  alternatif et les problèmes de l'élément sélectionné.
 
 **Onglet Audit** : une liste, et trois vues au choix dans « Afficher » :
 - **Problèmes à traiter**, du plus grave au moins grave. Entrée va à l'élément
@@ -46,6 +49,12 @@ et l'option « afficher le titre plutôt que le nom de fichier ».
 Sous la liste, le champ « Détail » donne l'explication et la correction
 conseillée. Sous le résumé, une phrase dit combien de contrôles ont été faits et
 combien de critères attendent votre jugement.
+
+**Onglet Validation PDF/UA** : le verdict de veraPDF (voir plus bas).
+
+**Onglet Ordre de lecture** (F7) : le document en texte continu, dans l'ordre que
+suit un lecteur d'écran. Entrée va à l'élément. TagWright y signale le texte
+absent de l'arbre et les retours en arrière dans la page.
 
 ### Référentiel et catégories de constats
 
@@ -92,6 +101,27 @@ alternatif » (Ctrl+G) saute directement à la prochaine image non décrite ;
 Ctrl+E place le focus sur le champ texte alternatif. Pour un document comme
 un catalogue plein d'images, on enchaîne ainsi Ctrl+G, saisie, Appliquer,
 Ctrl+G… très vite.
+
+### Modifier l'arbre
+
+Choisissez un élément dans l'arbre, puis le menu Structure, ou la touche
+Applications :
+- **Monter, descendre** : Alt+Maj+Haut et Alt+Maj+Bas ;
+- **Sortir d'un niveau, placer dans le précédent** : Alt+Maj+Gauche et
+  Alt+Maj+Droite ;
+- **Envelopper** plusieurs éléments qui se suivent, par exemple dans une section ;
+- **Fusionner** avec les suivants, quand un paragraphe a été coupé ;
+- **Scinder** un élément à une ligne de votre choix ;
+- **Supprimer un niveau** en gardant son contenu ;
+- **Transformer en liste** ou en table des matières.
+
+Déplacer un élément change l'ordre de lecture, jamais l'apparence de la page.
+
+### Savoir où est un élément
+
+Le champ « Emplacement et apparence » donne en toutes lettres la page, la
+position, la taille et la couleur. Pour qui voit l'écran, « Affichage > Afficher
+l'aperçu de la page » montre la page avec l'élément encadré.
 
 ### Valider un point comme auditeur (nouveau)
 
@@ -168,6 +198,9 @@ ne le trouve pas automatiquement, indiquez son emplacement via la variable
 d'environnement VERAPDF_PATH. Sans veraPDF installé, le reste de TagWright
 fonctionne normalement ; seul cet onglet affiche un message d'aide.
 
+La validation se fait en arrière-plan : vous pouvez continuer à travailler, ou
+l'annuler avec le même bouton.
+
 **Important** : veraPDF lit un fichier sur le disque. Enregistrez vos
 modifications (Ctrl+Maj+S) avant de valider, sinon le verdict portera sur
 l'ancienne version. Un verdict devient « périmé » dès que le document change, et
@@ -235,8 +268,8 @@ page : texte, position de chaque caractère et image au pixel près. Si une page
 diffère, elle est laissée intacte et signalée. Une page que TagWright ne sait
 pas lire avec certitude est refusée, avec la raison. Ctrl+Z annule chaque étape.
 
-**Ce qui n'est pas encore reconnu.** Listes, tableaux et liens deviennent de
-simples paragraphes. L'ordre de lecture est celui dans lequel la page a été
+**Ce qu'il reste à faire ensuite.** Listes, tableaux et liens deviennent d'abord
+de simples paragraphes ; le parcours guidé (F4) propose de les créer. L'ordre de lecture est celui dans lequel la page a été
 écrite, ce qui peut différer de l'ordre visuel. Le texte arabe ou hébreu peut
 s'afficher à l'envers dans l'arbre, selon le logiciel d'origine. Une page
 numérisée, sans texte, demande une reconnaissance de caractères.
@@ -250,6 +283,20 @@ Selon l'état du document :
 - **balisé mais sans aucun titre** → il propose de transformer en titres les
   paragraphes écrits en plus grand. Seuls des rôles changent ;
 - **déjà balisé avec des titres** → rien à créer ; utilisez l'onglet Structure.
+
+## Créer les listes, les liens et les signets
+
+Trois commandes du menu Outils, à utiliser une fois le document balisé :
+
+- **Créer les listes et sommaires** : TagWright propose les suites de paragraphes
+  qui commencent par une puce ou un numéro. Espace accepte ou refuse chacune.
+- **Liens et champs de formulaire** : chaque lien et chaque champ reçoit sa balise
+  et une description. TagWright en propose une d'après le texte de la page ;
+  corrigez celles qui ne disent pas où mène le lien ou quoi saisir. Si le texte
+  d'un lien est dessiné d'un seul bloc avec ce qui l'entoure, le lien est annoncé
+  juste après ce texte.
+- **Créer les signets** : un signet par titre. Les signets existants sont
+  remplacés, après confirmation.
 
 ## Décider des images et des éléments décoratifs
 
@@ -313,21 +360,22 @@ perdre la vue d'ensemble : une erreur qui saute aux yeux sur une grille passe
 facilement inaperçue quand on parcourt une liste au lecteur d'écran. TagWright
 signale, mais ne corrige pas de lui-même : la décision reste la vôtre.
 
-**Limite assumée** : quand les lignes n'ont pas toutes le même nombre de
-cellules, le tableau comporte probablement des fusions. TagWright refuse alors
-la correction automatique plutôt que de risquer d'associer les mauvaises
-cellules — ces tableaux se corrigent cellule par cellule. Les tableaux
-complexes peuvent en outre nécessiter l'attribut Headers, qui relève d'un
-travail manuel plus fin.
+**Cellules fusionnées.** Quand les lignes n'ont pas le même nombre de cellules,
+la correction automatique refuse, plutôt que d'associer les mauvaises cellules.
+Indiquez alors, pour chaque cellule fusionnée, les lignes et les colonnes qu'elle
+occupe.
+
+**Tableaux complexes.** « Relier aux en-têtes » écrit sur chaque donnée la liste
+de ses en-têtes (attribut Headers), d'après les portées et les fusions.
 
 À noter : poser une portée sur une cellule de données la requalifie
 automatiquement en en-tête, puisque le Scope n'a de sens que sur un TH. Cela
 ne pose aucun problème : la distinction visuelle entre TD et TH n'a pas de
 signification pour un lecteur d'écran.
 
-## Détecter les tableaux non balisés
+## Créer les tableaux non balisés
 
-Menu Outils → « Détecter les tableaux non balisés ».
+Menu Outils → « Créer les tableaux non balisés ».
 
 Beaucoup de documents comportent des tableaux à l'écran — des données
 alignées en lignes et colonnes — sans qu'aucune structure Table ne les
@@ -339,19 +387,13 @@ TagWright analyse la position du texte sur chaque page et repère les
 alignements réguliers qui trahissent une grille. Il présente les zones
 trouvées avec leurs dimensions, leur contenu et un indice de fiabilité.
 
-**Ce que fait cette fonction, et ce qu'elle ne fait pas.** Elle *signale* :
-elle ne transforme pas encore ces zones en tableaux balisés. C'est déjà utile
-— on ne peut pas corriger ce qu'on ne voit pas — et cela permet de documenter
-le défaut dans un audit, ou de demander une correction à la source.
+Choisissez une zone, dites si sa première ligne ou sa première colonne contient
+des en-têtes, puis « Créer ce tableau ». La page garde la même apparence.
 
-**Limites.** La détection repose sur l'alignement du texte. Elle peut manquer
-un tableau à la mise en page irrégulière, ne traite qu'une grille par page, et
-peut se tromper sur du texte aligné qui n'est pas un tableau (une mise en page
-en colonnes, par exemple). L'indice de fiabilité et l'aperçu du contenu vous
-permettent de juger.
-
-Cette fonction nécessite la bibliothèque pdfminer.six, qui calcule les
-positions réelles du texte.
+**Limites.** La détection repose sur l'alignement du texte. Elle peut manquer un
+tableau irrégulier, ou dont les colonnes se touchent presque. Elle peut aussi
+prendre une mise en page en colonnes pour un tableau : lisez l'aperçu du contenu
+avant de créer. Si la zone contient déjà un lien balisé, créez le tableau d'abord.
 
 ## Raccourcis clavier
 
@@ -361,8 +403,12 @@ positions réelles du texte.
 - **Ctrl+E** : éditer le texte alternatif de l'élément sélectionné
 - **Ctrl+S** : remplacer le fichier d'origine (confirmation, copie `.bak`)
 - **Ctrl+Maj+S** : enregistrer sous un nouveau fichier
+- **Ctrl+Z**, **Ctrl+Y** : annuler, rétablir
+- **Alt+Maj+flèches** : déplacer l'élément choisi dans l'arbre
+- **F4** : parcours guidé
 - **F5** : onglet Métadonnées
 - **F6** : onglet Structure (arbre)
+- **F7** : onglet Ordre de lecture
 - **F8** : onglet Audit
 - **F9** : onglet Validation PDF/UA (veraPDF)
 - **Ctrl+Q** : quitter
@@ -380,24 +426,10 @@ lecture est activée : NVDA+N, Préférences, Paramètres, catégorie « Présen
 des objets », case « **Annonce de la description des objets** ». Ce réglage vaut pour
 toutes les applications, pas seulement TagWright.
 
-## À tester avec NVDA
+## Tester au lecteur d'écran
 
-Ouvrez un vrai PDF de votre travail :
-
-1. À l'ouverture, l'onglet Structure s'affiche et l'arbre est rempli.
-   NVDA annonce-t-il, pour chaque nœud, le rôle puis le libellé, et pour
-   les nœuds en problème la mention « PROBLÈME » ?
-2. Le résumé en haut de l'arbre indique le nombre de problèmes.
-3. Onglet Audit (F8) : la liste est-elle bien lue par NVDA (colonnes,
-   lignes) ? Sélectionnez un problème, appuyez sur Entrée : bascule-t-on
-   sur l'arbre avec le bon élément sélectionné ?
-4. Le panneau de propriétés (à droite de l'arbre) reflète-t-il bien le
-   nœud sélectionné, y compris « texte alternatif : (aucun) » pour les
-   figures non décrites ?
-
-Comparez le nombre de figures sans alt et les soucis de titres avec ce que
-vous voyez dans votre chaîne d'audit habituelle : les chiffres devraient
-concorder.
+La [grille de test](docs/TESTS_LECTEURS_ECRAN.md) dit quoi faire et ce que l'on
+doit entendre. Vos retours avec NVDA, JAWS ou le Narrateur sont précieux.
 
 ---
 
@@ -427,7 +459,8 @@ Pour éprouver le moteur de balisage sur un dossier de PDF, sans les modifier :
 
     python outils/controle_corpus.py DOSSIER
 
-Le script échoue si une page change de texte ou d'apparence sans être refusée.
+Le script échoue si une page change de texte ou d'apparence sans être refusée, ou
+si une correction rend l'arbre incohérent.
 
 Pour mesurer les règles d'audit contre veraPDF, voir `outils/mesurer_regles.py`
 et [docs/REGLES.md](docs/REGLES.md).

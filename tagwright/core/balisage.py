@@ -415,6 +415,7 @@ class _Marqueur:
         self.supprimees: set = set()
         self.nouveaux: dict = {}       # mcid -> élément de structure
         self.position: dict = {}       # mcid -> instruction d'origine
+        self.langues: dict = {}        # mcid libéré -> langue de son marquage
         self.rang = {id(e): i for i, e in enumerate(page.elements)}
         ressources = contenu.ressources_page(self.obj)
         self.marques = {}              # instruction BDC -> mcid
@@ -451,6 +452,8 @@ class _Marqueur:
             if suites:
                 precedent = suites[-1][-1]
                 if precedent.segment == e.segment and \
+                        self.langues.get(e.mcid) \
+                        == self.langues.get(precedent.mcid) and \
                         self.rang[id(e)] == self.rang[id(precedent)] + 1:
                     suites[-1].append(e)
                     continue
@@ -461,15 +464,52 @@ class _Marqueur:
         self.avant.setdefault(suite[0].debut, []).append(ouverture)
         self.apres[suite[-1].fin] = True
 
-    def baliser(self, elements, role: str):
-        """Crée un élément de structure relié à ces éléments visibles."""
+    def liberer(self, mcid: int):
+        """
+        Retire le marquage de ce MCID, pour en marquer autrement le contenu.
+        Sa langue sera reportée sur les nouvelles marques ; tout autre champ
+        (texte de remplacement…) vaut pour l'ensemble : on refuse.
+        """
+        ressources = contenu.ressources_page(self.obj)
+        pile = []
+        for i, instruction in enumerate(self.page.instructions):
+            op = str(instruction.operator)
+            if op in ("BDC", "BMC"):
+                pile.append(i)
+            elif op == "EMC":
+                debut = pile.pop()
+                if self.marques.get(debut) != mcid:
+                    continue
+                champs = self.page.instructions[debut].operands[1]
+                if isinstance(champs, Name):
+                    champs = ressources["/Properties"][str(champs)]
+                if set(champs.keys()) - {"/MCID", "/Lang"}:
+                    raise BalisageError(
+                        "Ce contenu porte un texte de remplacement : "
+                        "TagWright ne le découpe pas.")
+                if "/Lang" in champs:
+                    self.langues[mcid] = str(champs.Lang)
+                self.supprimees |= {debut, i}
+        self.position.pop(mcid, None)
+        self.nouveaux[mcid] = None
+
+    def marquer(self, elements, role: str) -> list:
+        """Marque ces éléments visibles. Renvoie les MCID créés."""
         mcids = []
         for suite in self._suites(elements):
             mcid, self.suivant = self.suivant, self.suivant + 1
+            champs = Dictionary(MCID=mcid)
+            if suite[0].mcid in self.langues:
+                champs.Lang = pikepdf.String(self.langues[suite[0].mcid])
             self._entourer(suite, pikepdf.ContentStreamInstruction(
-                [Name("/" + role), Dictionary(MCID=mcid)], Operator("BDC")))
+                [Name("/" + role), champs], Operator("BDC")))
             self.position[mcid] = suite[0].debut
             mcids.append(mcid)
+        return mcids
+
+    def baliser(self, elements, role: str):
+        """Crée un élément de structure relié à ces éléments visibles."""
+        mcids = self.marquer(elements, role)
         element = self.pdf.make_indirect(Dictionary(
             Type=Name.StructElem, S=Name("/" + role), Pg=self.obj.obj,
             K=mcids[0] if len(mcids) == 1 else Array(mcids)))
@@ -496,6 +536,26 @@ class _Marqueur:
         _ecrire_flux(self.pdf, self.obj, sortie)
         if self.nouveaux:
             _inscrire_parents(self.pdf, self.obj, self.nouveaux)
+
+
+def remarquer(pdf, page: contenu.Page, groupes: dict) -> dict:
+    """
+    Redécoupe des contenus marqués, sans toucher à ce qui est dessiné.
+
+    groupes : {mcid: [éléments visibles du 1er morceau, du 2e…]}. Renvoie
+    {mcid: [MCID du 1er morceau, du 2e…]}. C'est à l'appelant de relier les
+    nouveaux MCID à l'arbre.
+    """
+    marqueur = _Marqueur(pdf, page)
+    roles = {mcid: contenu.nom(page.instructions[i].operands[0]) or "Span"
+             for i, mcid in marqueur.marques.items()}
+    resultat = {}
+    for mcid, morceaux in groupes.items():
+        marqueur.liberer(mcid)
+        resultat[mcid] = [marqueur.marquer(m, roles[mcid]) if m else []
+                          for m in morceaux]
+    marqueur.ecrire()
+    return resultat
 
 
 def _ecrire_flux(pdf, page, instructions):

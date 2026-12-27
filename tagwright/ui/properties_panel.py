@@ -20,7 +20,8 @@ from ..core import edition
 class PropertiesPanel(wx.Panel):
 
     def __init__(self, parent, on_modifie=None, on_applique=None,
-                 on_validation=None, on_editer=None, on_artefact=None):
+                 on_validation=None, on_editer=None, on_artefact=None,
+                 decrire=None):
         super().__init__(parent)
         self._noeud = None
         self._on_modifie = on_modifie      # prévenir "document modifié"
@@ -28,6 +29,7 @@ class PropertiesPanel(wx.Panel):
         self._on_validation = on_validation  # quand la case validé change
         self._on_editer = on_editer        # exécuter une édition annulable
         self._on_decoratif = on_artefact   # rendre un élément décoratif
+        self._decrire = decrire            # dire où est l'élément, et comment
 
         sizer = wx.BoxSizer(wx.VERTICAL)
 
@@ -53,8 +55,16 @@ class PropertiesPanel(wx.Panel):
         grille.Add(lbl_texte, 0, wx.ALIGN_TOP)
         grille.Add(self.val_texte, 1, wx.EXPAND)
 
+        # Ce qu'un auditeur voyant lit dans l'aperçu, en toutes lettres.
+        lbl_ou = wx.StaticText(self, label="Emplacement et apparence :")
+        self.val_ou = wx.TextCtrl(
+            self, style=wx.TE_READONLY | wx.TE_MULTILINE)
+        set_accessible_name(self.val_ou, "Emplacement et apparence")
+        grille.Add(lbl_ou, 0, wx.ALIGN_TOP)
+        grille.Add(self.val_ou, 1, wx.EXPAND)
+
         # Texte alternatif : proposé seulement pour les images.
-        self.lbl_alt = wx.StaticText(self, label="Texte &alternatif :")
+        self.lbl_alt = wx.StaticText(self, label="Texte alter&natif :")
         self.champ_alt = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_PROCESS_ENTER)
         set_accessible_name(
             self.champ_alt,
@@ -72,7 +82,7 @@ class PropertiesPanel(wx.Panel):
         self.btn_appliquer.Bind(wx.EVT_BUTTON, self._on_appliquer)
         boutons.Add(self.btn_appliquer, 0, wx.RIGHT, 6)
 
-        self.btn_artefact = wx.Button(self, label="Marquer comme &décoratif (artefact)")
+        self.btn_artefact = wx.Button(self, label="Marquer comme dé&coratif (artefact)")
         self.btn_artefact.Bind(wx.EVT_BUTTON, self._on_artefact)
         boutons.Add(self.btn_artefact, 0)
         sizer.Add(boutons, 0, wx.ALL, 6)
@@ -123,6 +133,9 @@ class PropertiesPanel(wx.Panel):
                 "\n".join(f"• {p}" for p in pbs) if pbs else "(aucun)"
             )
             self.case_valide.SetValue(bool(est_valide))
+
+        self.val_ou.SetValue(
+            self._decrire(noeud) if self._decrire and noeud else "")
 
         # La case « validé » n'a de sens que pour un élément qui porte un
         # point à vérifier (titre, lien, tableau). On la masque sinon : décrire

@@ -3,7 +3,12 @@ import sys, os, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pikepdf
 from pikepdf import Name, Dictionary
-from tagwright.core import detection_tableaux as detection
+from tagwright.core import contenu, detection_tableaux as detection
+
+
+def _detecter(chemin):
+    with pikepdf.open(chemin) as pdf:
+        return detection.detecter(pdf, contenu.analyser(pdf)[0])
 
 
 def _pdf_avec_grille(colonnes_x=(60, 200, 340), lignes_y=(700, 670, 640)):
@@ -50,7 +55,7 @@ def _pdf_sans_grille():
 
 def test_detection_grille_simple():
     chemin = _pdf_avec_grille()
-    grilles = detection.detecter_grilles(chemin, 0)
+    grilles = _detecter(chemin).get(0, [])
     assert len(grilles) == 1
     g = grilles[0]
     assert g["colonnes"] == 3
@@ -64,13 +69,13 @@ def test_detection_grille_simple():
 def test_pas_de_faux_positif_sur_paragraphes():
     """Du texte en paragraphes ne doit pas être pris pour un tableau."""
     chemin = _pdf_sans_grille()
-    grilles = detection.detecter_grilles(chemin, 0)
+    grilles = _detecter(chemin).get(0, [])
     assert grilles == [], f"faux positif : {grilles}"
 
 
 def test_detection_document_entier():
     chemin = _pdf_avec_grille()
-    resultats = detection.detecter_dans_document(chemin)
+    resultats = _detecter(chemin)
     assert 0 in resultats
     assert resultats[0][0]["colonnes"] == 3
 
@@ -78,7 +83,7 @@ def test_detection_document_entier():
 def test_deux_colonnes_minimum():
     """Une seule colonne ne constitue pas un tableau."""
     chemin = _pdf_avec_grille(colonnes_x=(60,))
-    assert detection.detecter_grilles(chemin, 0) == []
+    assert _detecter(chemin).get(0, []) == []
 
 
 if __name__ == "__main__":
@@ -87,3 +92,18 @@ if __name__ == "__main__":
     test_detection_document_entier()
     test_deux_colonnes_minimum()
     print("OK : tous les tests de détection de tableaux passent.")
+
+
+def test_liste_a_puces_n_est_pas_un_tableau():
+    from tagwright.core.detection_tableaux import detecter_grilles
+
+    def grille(*marques):
+        return detecter_grilles([
+            {"x": x, "x1": x + 5, "y": 700 - 20 * i, "texte": t,
+             "elements": []}
+            for i, m in enumerate(marques) for x, t in ((50, m), (70, "Mot"))])
+    assert grille("•", "•", "•") == []
+    assert grille("1.", "2.", "3.") == []
+    assert grille("o", "o") == []
+    assert len(grille("2024", "2025")) == 1
+    assert len(grille("A", "B")) == 1

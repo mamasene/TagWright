@@ -15,14 +15,16 @@ lignes et de colonnes trahit un tableau.
 Cette détection est une AIDE, jamais une certitude. Un document peut aligner
 du texte sans qu'il s'agisse d'un tableau (une mise en page en colonnes, une
 liste indentée), et certains vrais tableaux échappent à l'analyse. Le module
-propose donc des candidats à valider par l'auditeur ; il ne modifie rien.
-
-Il s'appuie sur pdfminer.six, qui calcule les positions réelles du texte en
-tenant compte des transformations graphiques — ce qu'une simple lecture du
-flux de contenu ne permet pas.
+propose donc des candidats ; la conversion (voir convertir) n'a lieu que si
+l'auditeur la demande.
 """
 
 from collections import defaultdict
+
+from pikepdf import Dictionary, Name
+
+from . import arbre, balisage, contenu, listes
+from .balisage import BalisageError
 
 
 # Tolérance, en points, pour considérer deux fragments alignés.
@@ -34,42 +36,34 @@ MIN_LIGNES = 2
 MIN_COLONNES = 2
 
 
-class DetectionIndisponible(Exception):
-    """pdfminer.six n'est pas installé."""
-
-
-def _fragments_page(chemin_pdf: str, index_page: int) -> list:
+def fragments_page(page, exclus=()) -> list:
     """
-    Extrait les fragments de texte d'une page avec leur position réelle.
+    Morceaux de texte d'une page analysée, avec leur position : une suite sans
+    grand vide sur une même ligne. exclus : MCID à ignorer.
 
-    Renvoie une liste de dicts {'x', 'y', 'x1', 'texte'}, coordonnées en
-    points, origine en bas à gauche.
+    Renvoie des dicts {'x', 'x1', 'y', 'texte', 'elements'}.
     """
-    try:
-        from pdfminer.high_level import extract_pages
-        from pdfminer.layout import LTTextContainer, LTTextLine, LAParams
-    except ImportError as e:
-        raise DetectionIndisponible(
-            "La détection de tableaux nécessite pdfminer.six. "
-            "Installez-le avec : pip install pdfminer.six"
-        ) from e
-
-    fragments = []
-    pages = extract_pages(chemin_pdf, page_numbers=[index_page],
-                          laparams=LAParams())
-    for page in pages:
-        for element in page:
-            if not isinstance(element, LTTextContainer):
-                continue
-            for ligne in element:
-                if not isinstance(ligne, LTTextLine):
-                    continue
-                texte = ligne.get_text().strip()
-                if texte:
-                    fragments.append({
-                        "x": ligne.x0, "x1": ligne.x1,
-                        "y": ligne.y0, "texte": texte,
-                    })
+    textes = []
+    for e in page.elements:
+        if e.genre != "texte" or e.artefact or e.affichage.vide \
+                or e.mcid in exclus:
+            continue
+        lettres = [c for c in e.affichage.caracteres if c.texte.strip()]
+        if lettres[0].cos < 0.99:
+            continue                             # texte tourné
+        textes.append((lettres[0].x, lettres[-1].x_fin, lettres[0].y,
+                       lettres[0].taille, e))
+    textes.sort(key=lambda t: (-round(t[2]), t[0]))
+    fragments: list = []
+    for x, x1, y, taille, e in textes:
+        f = fragments[-1] if fragments else None
+        if f and abs(f["y"] - y) <= 1.5 and -taille < x - f["x1"] <= taille:
+            f["x1"] = max(x1, f["x1"])
+            f["elements"].append(e)
+        else:
+            fragments.append({"x": x, "x1": x1, "y": y, "elements": [e]})
+    for f in fragments:
+        f["texte"] = contenu.assembler([e.affichage for e in f["elements"]])
     return fragments
 
 
@@ -90,19 +84,51 @@ def _grouper(valeurs, tolerance):
     return [(sum(g) / len(g), g) for g in groupes]
 
 
-def detecter_grilles(chemin_pdf: str, index_page: int) -> list:
+def detecter_grilles(fragments) -> list:
     """
-    Repère les grilles candidates sur une page.
+    Repère les grilles candidates parmi les fragments d'une page.
 
     Renvoie une liste de dicts :
-      {'lignes': n, 'colonnes': n, 'y_min', 'y_max',
-       'grille': [[texte, …], …], 'confiance': 0..1}
+      {'lignes': n, 'colonnes': n, 'y_min', 'y_max', 'grille': [[texte, …], …],
+       'cellules': [[[éléments visibles], …], …], 'confiance': 0..1}
 
     La confiance reflète la régularité de la grille : une grille dont toutes
     les lignes ont le même nombre de cellules remplies est plus crédible
     qu'une grille lacunaire.
     """
-    fragments = _fragments_page(chemin_pdf, index_page)
+    resultat = []
+    for bande in _bandes(fragments):
+        resultat += _grille(bande)
+    return resultat
+
+
+def _bandes(fragments) -> list:
+    """
+    Coupe la page là où une ligne de texte, seule, traverse les colonnes : un
+    paragraphe ou un titre entre deux tableaux n'est pas une cellule.
+    """
+    recurrents = [c for c, membres in _grouper(
+        [f["x"] for f in fragments], TOLERANCE_COLONNE)
+        if len(membres) >= MIN_LIGNES]
+    bandes: list = [[]]
+    niveaux: dict = defaultdict(list)
+    for centre, membres in _grouper([f["y"] for f in fragments],
+                                    TOLERANCE_LIGNE):
+        for f in fragments:
+            if membres[0] <= f["y"] <= membres[-1]:
+                niveaux[centre].append(f)
+    for centre in sorted(niveaux, reverse=True):
+        ligne = niveaux[centre]
+        if len(ligne) == 1 and any(
+                ligne[0]["x"] + TOLERANCE_COLONNE < c
+                < ligne[0]["x1"] - TOLERANCE_COLONNE for c in recurrents):
+            bandes.append([])
+        else:
+            bandes[-1] += ligne
+    return bandes
+
+
+def _grille(fragments) -> list:
     if len(fragments) < MIN_LIGNES * MIN_COLONNES:
         return []
 
@@ -190,9 +216,18 @@ def detecter_grilles(chemin_pdf: str, index_page: int) -> list:
     if len(lignes_reelles) < MIN_LIGNES:
         return []
 
-    contenu = []
+    # Des puces ou des numéros, puis du texte : c'est une liste.
+    if nb_colonnes == 2 and all(
+            listes.est_marque("".join(f["texte"] for i in niveaux
+                                      for f in matrice.get((i, 0), [])))
+            for niveaux in lignes_reelles):
+        return []
+
+    textes = []
+    cellules = []
     for niveaux in lignes_reelles:
         ligne = []
+        cellules_ligne = []
         for j in range(nb_colonnes):
             bouts = []
             for i in niveaux:
@@ -201,53 +236,163 @@ def detecter_grilles(chemin_pdf: str, index_page: int) -> list:
             # gauche à droite — l'ordre de lecture naturel.
             bouts = sorted(bouts, key=lambda b: (-round(b["y"], 1), b["x"]))
             ligne.append(" ".join(b["texte"] for b in bouts))
-        contenu.append(ligne)
+            cellules_ligne.append([e for b in bouts for e in b["elements"]])
+        textes.append(ligne)
+        cellules.append(cellules_ligne)
 
-    total = len(contenu) * nb_colonnes
-    remplies = sum(1 for l in contenu for c in l if c)
+    total = len(textes) * nb_colonnes
+    remplies = sum(1 for ligne in textes for c in ligne if c)
     confiance = remplies / total if total else 0
 
     return [{
-        "lignes": len(contenu),
+        "lignes": len(textes),
         "colonnes": nb_colonnes,
         "y_max": centres_y[lignes_reelles[0][0]],
         "y_min": centres_y[lignes_reelles[-1][-1]],
-        "grille": contenu,
+        "grille": textes,
+        "cellules": cellules,
         "confiance": round(confiance, 2),
     }]
 
 
-def _bandes_consecutives(indices):
-    """Découpe une liste d'indices en bandes d'indices consécutifs."""
-    if not indices:
-        return []
-    bandes = [[indices[0]]]
-    for i in indices[1:]:
-        if i == bandes[-1][-1] + 1:
-            bandes[-1].append(i)
-        else:
-            bandes.append([i])
-    return bandes
-
-
-def detecter_dans_document(chemin_pdf: str, nb_pages: int = None) -> dict:
+def detecter(pdf, pages) -> dict:
     """
-    Parcourt le document et renvoie {index_page: [grilles]} pour les pages
-    contenant des grilles candidates.
+    {index de page: [grilles]}. pages vient de contenu.analyser. Le contenu
+    déjà placé dans un élément Table est ignoré.
     """
-    import pikepdf
-    if nb_pages is None:
-        with pikepdf.open(chemin_pdf) as pdf:
-            nb_pages = len(pdf.pages)
-
+    deja: dict = defaultdict(set)
+    if balisage.est_balise(pdf):
+        index = contenu.index_des_pages(pdf)
+        pile = [(pdf.Root.StructTreeRoot, None, False, 0)]
+        while pile:
+            element, page, dans, profondeur = pile.pop()
+            if element.get("/Pg") is not None:
+                page = index.get(element.Pg.objgen)
+            for k in contenu.enfants_structure(element):
+                if arbre.est_element(k):
+                    if profondeur < 200:
+                        pile.append((
+                            k, page, dans
+                            or arbre.type_de(pdf, k) == "Table",
+                            profondeur + 1))
+                elif dans:
+                    p, mcid = arbre._mcid(k, page, index)
+                    if mcid is not None:
+                        deja[p].add(mcid)
     resultat = {}
-    for i in range(nb_pages):
-        try:
-            grilles = detecter_grilles(chemin_pdf, i)
-        except DetectionIndisponible:
-            raise
-        except Exception:
-            continue
-        if grilles:
-            resultat[i] = grilles
+    for page in pages:
+        if page is not None:
+            grilles = detecter_grilles(
+                fragments_page(page, deja[page.index]))
+            if grilles:
+                resultat[page.index] = grilles
     return resultat
+
+
+def convertir(pdf, pages, index_page: int, cellules,
+              entetes_colonnes=True, entetes_lignes=False):
+    """
+    Transforme une grille détectée en tableau balisé. Renvoie l'élément Table.
+
+    Le texte garde sa place et son apparence ; il quitte les paragraphes qui le
+    portaient. cellules : celles de detecter(), faites des éléments de `pages`.
+    """
+    page = pages[index_page]
+    objet_page = pdf.pages[index_page]
+    if not balisage._page_reliee(pdf, objet_page):
+        raise BalisageError("Cette page n'est pas balisée. Créez d'abord le "
+                            "balisage (menu Outils).")
+    dans_tableau = {id(e) for ligne in cellules for c in ligne for e in c}
+    touches = {e.mcid for e in page.elements
+               if id(e) in dans_tableau and e.mcid is not None}
+    parents = balisage._parents_page(pdf, objet_page)
+    index = contenu.index_des_pages(pdf)
+    porteurs: dict = {}
+    for mcid in touches:
+        porteur = parents[mcid] if parents is not None \
+            and mcid < len(parents) else None
+        if not arbre.est_element(porteur):
+            raise BalisageError("L'arbre et la page ne concordent pas.")
+        assert porteur is not None
+        if any(not isinstance(k, int) and "/Obj" in k
+               for k in contenu.enfants_structure(porteur)):
+            raise BalisageError(
+                "Cette zone contient déjà un lien ou un champ balisé. "
+                "Annulez son balisage, créez le tableau, puis balisez les "
+                "liens.")
+        if porteur.get("/ActualText") is not None:
+            raise BalisageError("Un texte de cette zone a un texte de "
+                                "remplacement. Effacez-le d'abord.")
+        porteurs[mcid] = porteur
+
+    # 1. Marquer les cellules, et ce qui restait à côté d'elles.
+    marqueur = balisage._Marqueur(pdf, page)
+    debut = min(e.debut for ligne in cellules for c in ligne for e in c)
+    restes: dict = {}
+    for mcid, porteur in porteurs.items():
+        marqueur.liberer(mcid)
+        autres = [e for e in page.elements if e.mcid == mcid
+                  and not e.artefact and id(e) not in dans_tableau]
+        visibles = [e for e in autres
+                    if e.affichage is None or not e.affichage.vide
+                    or e.genre == "image"]
+        restes[mcid] = marqueur.marquer(
+            autres, contenu.nom(porteur.S)) if visibles else []
+        if autres and not visibles:
+            marqueur.artefact(autres)          # espaces entre les cellules
+        for m in restes[mcid]:
+            marqueur.nouveaux[m] = porteur
+    table = arbre.nouvel_element(pdf, "Table", None, objet_page)
+    lignes = []
+    for i, ligne in enumerate(cellules):
+        tr = arbre.nouvel_element(pdf, "TR", table, objet_page)
+        elements = []
+        for j, c in enumerate(ligne):
+            colonne = entetes_colonnes and i == 0
+            rangee = entetes_lignes and j == 0
+            role = "TH" if colonne or rangee else "TD"
+            cellule = marqueur.baliser(c, role) if c \
+                else arbre.nouvel_element(pdf, role, None, objet_page)
+            if role == "TH":
+                portee = Name.Both if colonne and rangee \
+                    else Name.Column if colonne else Name.Row
+                cellule.A = Dictionary(O=Name.Table, Scope=portee)
+            elements.append(cellule)
+        arbre.poser(tr, elements)
+        lignes.append(tr)
+    arbre.poser(table, lignes)
+    marqueur.ecrire()
+
+    # 2. Retirer ce contenu de ses anciens éléments.
+    for mcid, porteur in porteurs.items():
+        page_porteur = contenu.page_heritee(porteur, index)
+        enfants: list = []
+        for k in contenu.enfants_structure(porteur):
+            if arbre._mcid(k, page_porteur, index) == (index_page, mcid):
+                enfants += [Dictionary(Type=Name.MCR, Pg=objet_page.obj,
+                                       MCID=m) for m in restes[mcid]]
+            else:
+                enfants.append(k)
+        arbre.poser(porteur, enfants)
+    for porteur in porteurs.values():
+        _elaguer(pdf, porteur)
+
+    # 3. Placer le tableau à son rang de lecture.
+    balisage._inserer(pdf, [(index_page, debut, table)], {
+        (index_page, m): i for m, i in marqueur.position.items()})
+    return table
+
+
+def _elaguer(pdf, element) -> None:
+    """Retire un élément devenu vide, puis ses parents vides."""
+    while arbre.est_element(element) \
+            and not contenu.enfants_structure(element) \
+            and arbre.type_de(pdf, element) != "Document":
+        parent = balisage._trouver_parent(pdf, element)
+        if parent is None:
+            return                                # déjà retiré
+        arbre.poser(parent, [
+            k for k in contenu.enfants_structure(parent)
+            if not balisage._meme_objet(k, element)])
+        element = parent
+

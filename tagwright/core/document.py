@@ -133,15 +133,20 @@ class Document:
                 > BUDGET_HISTORIQUE:
             self._annulables.pop(0)
 
-    def executer(self, libelle: str, operation):
+    def executer(self, libelle: str, operation, pages_intactes=False):
         """
         Exécute operation(pdf) sous contrôle : si elle échoue, ou si elle
         change le texte ou l'apparence d'une page, le document revient à son
         état précédent et l'exception est transmise.
 
         L'arbre affiché doit être relu ensuite, dans tous les cas.
+
+        pages_intactes : l'opération ne touche qu'à l'arbre. On vérifie alors
+        que le contenu des pages n'a pas bougé d'un octet, sans les redessiner.
         """
         avant = self.capturer()
+        if pages_intactes:
+            return self._executer_sur_arbre(libelle, operation, avant)
         reference = garde_fou.empreintes(avant.donnees)
         valides = self._objets_valides()
         try:
@@ -154,6 +159,23 @@ class Document:
             self._restaurer(avant)
             raise
         self._analyse = None
+        self._structure_modifiee = True
+        self._suivre_validations(valides)
+        self.memoriser(avant, libelle)
+        return resultat
+
+    def _executer_sur_arbre(self, libelle, operation, avant):
+        analyse = self._analyse
+        reference = [_flux(p) for p in self._pdf.pages]
+        valides = self._objets_valides()
+        try:
+            resultat = operation(self._pdf)
+            if [_flux(p) for p in self._pdf.pages] != reference:
+                raise DocumentError("Le contenu d'une page a changé.")
+        except Exception:
+            self._restaurer(avant)
+            raise
+        self._analyse = analyse
         self._structure_modifiee = True
         self._suivre_validations(valides)
         self.memoriser(avant, libelle)
@@ -342,6 +364,15 @@ class Document:
     def _exiger_ouvert(self):
         if self._pdf is None:
             raise DocumentError("Aucun document ouvert.")
+
+
+def _flux(page) -> bytes:
+    if "/Contents" not in page.obj:
+        return b""
+    flux = page.obj.Contents
+    if isinstance(flux, pikepdf.Array):
+        return b"\n".join(f.read_raw_bytes() for f in flux)
+    return flux.read_raw_bytes()
 
 
 def _ouvrir_octets(donnees: bytes) -> pikepdf.Pdf:

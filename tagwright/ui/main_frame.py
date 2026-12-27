@@ -19,7 +19,10 @@ from .metadata_panel import MetadataPanel
 from .audit_panel import AuditPanel
 from .verapdf_panel import VeraPDFPanel
 from .a11y import announce, indiquer
+from .apercu_panel import ApercuPanel
 from .attente import executer_avec_attente
+from .corrections import Corrections
+from .lecture_panel import LecturePanel
 
 ID_FOCUS_META = wx.NewIdRef()
 ID_FOCUS_ARBRE = wx.NewIdRef()
@@ -38,6 +41,12 @@ ID_FIGURE_SUIVANTE = wx.NewIdRef()
 ID_FOCUS_ALT = wx.NewIdRef()
 ID_ANNULER = wx.NewIdRef()
 ID_RETABLIR = wx.NewIdRef()
+ID_FOCUS_LECTURE = wx.NewIdRef()
+ID_APERCU = wx.NewIdRef()
+ID_PARCOURS = wx.NewIdRef()
+ID_LIENS = wx.NewIdRef()
+ID_LISTES = wx.NewIdRef()
+ID_SIGNETS = wx.NewIdRef()
 
 
 class MainFrame(wx.Frame):
@@ -52,6 +61,8 @@ class MainFrame(wx.Frame):
         self.doc.validations.auditeur = reglages.lire("auditeur", "") or ""
         self._modifie = False
         self._rapport = None
+        self._lecture_a_jour = False
+        self.corrections = Corrections(self)
 
         self._construire_menus()
         self._construire_corps()
@@ -97,16 +108,19 @@ class MainFrame(wx.Frame):
             ID_ANNULER, "&Annuler\tCtrl+Z")
         self._item_retablir = menu_edition.Append(
             ID_RETABLIR, "&Rétablir\tCtrl+Y")
-        barre.Append(menu_edition, "&Édition")
+        barre.Append(menu_edition, "É&dition")
         self.Bind(wx.EVT_MENU_OPEN, self._sur_ouverture_menu)
 
+        barre.Append(self._menu_structure(), "&Structure")
+
         menu_outils = wx.Menu()
+        menu_outils.Append(ID_PARCOURS, "&Parcours guidé…\tF4")
         menu_outils.Append(ID_ANALYSER,
                           "&Analyser l'accessibilité\tCtrl+R")
         menu_outils.Append(ID_FIGURE_SUIVANTE,
                           "&Figure suivante sans texte alternatif\tCtrl+G")
         menu_outils.Append(ID_FOCUS_ALT,
-                          "Éditer le &texte alternatif\tCtrl+E")
+                          "Éditer le te&xte alternatif\tCtrl+E")
         menu_outils.AppendSeparator()
         menu_outils.Append(ID_ROLEMAP,
                           "Corriger les types non standard (&rôles)…")
@@ -117,20 +131,28 @@ class MainFrame(wx.Frame):
         menu_outils.Append(ID_TABLEAUX,
                           "Corriger les &tableaux…")
         menu_outils.Append(ID_DETECTER_TABLEAUX,
-                          "Détecter les tableaux &non balisés…")
+                          "Créer les tableaux &non balisés…")
+        menu_outils.Append(ID_LISTES, "Créer les &listes et sommaires…")
+        menu_outils.Append(ID_LIENS, "Liens et &champs de formulaire…")
+        menu_outils.Append(ID_SIGNETS, "Créer les &signets…")
         barre.Append(menu_outils, "&Outils")
 
         menu_affichage = wx.Menu()
         menu_affichage.Append(ID_FOCUS_META, "Aller aux &métadonnées\tF5")
         menu_affichage.Append(ID_FOCUS_ARBRE, "Aller à l'&arbre\tF6")
-        menu_affichage.Append(ID_FOCUS_AUDIT, "Aller à l'&audit\tF8")
+        menu_affichage.Append(ID_FOCUS_AUDIT, "Aller à l'a&udit\tF8")
         menu_affichage.Append(ID_FOCUS_VERAPDF,
                               "Aller à la &validation PDF/UA\tF9")
+        menu_affichage.Append(ID_FOCUS_LECTURE,
+                              "Aller à l'&ordre de lecture\tF7")
+        menu_affichage.AppendSeparator()
+        self._item_apercu = menu_affichage.AppendCheckItem(
+            ID_APERCU, "Afficher l'a&perçu de la page")
         barre.Append(menu_affichage, "&Affichage")
 
         menu_aide = wx.Menu()
         menu_aide.Append(wx.ID_ABOUT, "À &propos de TagWright")
-        barre.Append(menu_aide, "&Aide")
+        barre.Append(menu_aide, "Aid&e")
 
         self.SetMenuBar(barre)
 
@@ -149,7 +171,8 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self._sur_creer_balisage, id=ID_CREER_BALISAGE)
         self.Bind(wx.EVT_MENU, self._sur_artefacts, id=ID_ARTEFACTS)
         self.Bind(wx.EVT_MENU, self._sur_tableaux, id=ID_TABLEAUX)
-        self.Bind(wx.EVT_MENU, self._sur_detecter_tableaux,
+        self.Bind(wx.EVT_MENU,
+                  lambda _e: self.corrections.detecter_tableaux(),
                   id=ID_DETECTER_TABLEAUX)
         self.Bind(wx.EVT_MENU, self._sur_rapport_audit,
                   id=ID_RAPPORT_AUDIT)
@@ -160,6 +183,51 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self._sur_focus_audit, id=ID_FOCUS_AUDIT)
         self.Bind(wx.EVT_MENU, self._sur_focus_verapdf, id=ID_FOCUS_VERAPDF)
         self.Bind(wx.EVT_MENU, self._sur_apropos, id=wx.ID_ABOUT)
+        self.Bind(wx.EVT_MENU, self._sur_focus_lecture, id=ID_FOCUS_LECTURE)
+        self.Bind(wx.EVT_MENU, self._sur_apercu, id=ID_APERCU)
+        for identifiant, action in (
+                (ID_PARCOURS, self.corrections.parcours),
+                (ID_LISTES, self.corrections.detecter_listes),
+                (ID_LIENS, self.corrections.liens),
+                (ID_SIGNETS, self.corrections.signets)):
+            self.Bind(wx.EVT_MENU, lambda _e, a=action: a(), id=identifiant)
+
+    def _menu_structure(self, raccourcis=True):
+        """
+        Les actions sur l'élément choisi : dans la barre de menus, et en menu
+        contextuel dans l'arbre.
+        """
+        c = self.corrections
+        menu = wx.Menu()
+        for ligne in (
+                ("&Monter avant le précédent", "Alt+Shift+Up",
+                 lambda: c.deplacer(True)),
+                ("&Descendre après le suivant", "Alt+Shift+Down",
+                 lambda: c.deplacer(False)),
+                ("&Sortir d'un niveau", "Alt+Shift+Left", c.sortir),
+                ("&Placer dans le précédent", "Alt+Shift+Right", c.entrer),
+                None,
+                ("&Envelopper dans un nouvel élément…", "", c.envelopper),
+                ("&Fusionner avec les suivants…", "", c.fusionner),
+                ("S&cinder…", "", c.scinder),
+                ("Supprimer ce &niveau, garder son contenu", "",
+                 c.retirer_niveau),
+                ("Transformer en &liste…", "", c.en_liste)):
+            if ligne is None:
+                menu.AppendSeparator()
+                continue
+            libelle, touche, action = ligne
+            item = menu.Append(wx.ID_ANY, libelle + (
+                f"\t{touche}" if touche and raccourcis else ""))
+            # Le menu contextuel emporte ses liaisons quand il disparaît.
+            (self if raccourcis else menu).Bind(
+                wx.EVT_MENU, lambda _e, a=action: a(), item)
+        return menu
+
+    def _menu_contextuel(self):
+        menu = self._menu_structure(raccourcis=False)
+        self.PopupMenu(menu)
+        menu.Destroy()
 
     # ------------------------------------------------------------------- corps
     def _construire_corps(self):
@@ -175,17 +243,24 @@ class MainFrame(wx.Frame):
         page_structure = wx.Panel(self.notebook)
         splitter = wx.SplitterWindow(page_structure, style=wx.SP_LIVE_UPDATE)
         self.tree_panel = TagTreePanel(
-            splitter, on_selection_changed=self._sur_selection_arbre
+            splitter, on_selection_changed=self._sur_selection_arbre,
+            on_menu=self._menu_contextuel,
         )
+        self.droite = wx.SplitterWindow(splitter, style=wx.SP_LIVE_UPDATE)
+        self.droite.SetMinimumPaneSize(120)
+        self.apercu = ApercuPanel(self.droite)
+        self.apercu.Hide()
         self.props_panel = PropertiesPanel(
-            splitter,
+            self.droite,
+            decrire=self.corrections.decrire,
             on_modifie=self._marquer_modifie,
             on_applique=self._sur_edition_appliquee,
             on_validation=self._sur_validation,
             on_editer=self._editer,
             on_artefact=self._rendre_decoratif,
         )
-        splitter.SplitVertically(self.tree_panel, self.props_panel, 540)
+        self.droite.Initialize(self.props_panel)
+        splitter.SplitVertically(self.tree_panel, self.droite, 540)
         splitter.SetMinimumPaneSize(220)
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(splitter, 1, wx.EXPAND)
@@ -209,6 +284,51 @@ class MainFrame(wx.Frame):
             verdict_actuel=self._verdict_actuel,
         )
         self.notebook.AddPage(self.verapdf_panel, "Validation PDF/UA")
+
+        # Onglet 5 : Ordre de lecture, calculé quand on l'affiche
+        self.lecture_panel = LecturePanel(
+            self.notebook, on_aller_au_noeud=self._aller_au_noeud)
+        self.notebook.AddPage(self.lecture_panel, "Ordre de lecture")
+        self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._sur_onglet)
+
+        if reglages.lire("apercu", False):
+            self._item_apercu.Check(True)
+            self._montrer_apercu(True)
+
+    # ------------------------------------------------- lecture et aperçu
+    def _sur_onglet(self, event):
+        if event.GetSelection() == 4:
+            self._charger_lecture()
+        event.Skip()
+
+    def _charger_lecture(self):
+        if not self._lecture_a_jour:
+            self.lecture_panel.charger(self.corrections.lignes_de_lecture())
+            self._lecture_a_jour = True
+
+    def _sur_focus_lecture(self, event):
+        self.notebook.SetSelection(4)
+        self._charger_lecture()
+        self.lecture_panel.texte.SetFocus()
+
+    def _sur_apercu(self, event):
+        reglages.ecrire("apercu", event.IsChecked())
+        self._montrer_apercu(event.IsChecked())
+
+    def _montrer_apercu(self, montrer):
+        if montrer == self.droite.IsSplit():
+            return
+        if montrer:
+            self.droite.SplitHorizontally(
+                self.props_panel, self.apercu,
+                self.droite.GetClientSize().height // 2)
+            self._situer(self.props_panel._noeud)
+        else:
+            self.droite.Unsplit(self.apercu)
+
+    def _situer(self, noeud):
+        if self.droite.IsSplit():
+            self.apercu.montrer(*self.corrections.localiser(noeud))
 
     # -------------------------------------------------------------- raccourcis
     def _construire_raccourcis(self):
@@ -234,6 +354,7 @@ class MainFrame(wx.Frame):
         est_valide = self.doc.validations.est_valide(noeud) \
             if self.doc.est_ouvert else False
         self.props_panel.afficher(noeud, est_valide=est_valide)
+        self._situer(noeud)
         role = getattr(noeud, "role", "")
         self.SetStatusText(f"Sélection : {role}")
 
@@ -281,6 +402,7 @@ class MainFrame(wx.Frame):
 
     def _analyser_et_charger(self):
         """Lit la structure du PDF ouvert et remplit arbre + audit."""
+        self._lecture_a_jour = False
         try:
             analyse = executer_avec_attente(
                 self, "Lecture du contenu des pages…", self.doc.analyse)
@@ -293,7 +415,10 @@ class MainFrame(wx.Frame):
             self.doc._pdf, self.doc.validations, textes, analyse,
             self._verdict_actuel())
         self.tree_panel.charger_rapport(self._rapport)
+        self.apercu.ouvrir(self.doc.chemin)
         self._charger_audit()
+        if self.notebook.GetSelection() == 4:
+            self._charger_lecture()
 
     def _charger_audit(self):
         self.audit_panel.charger_rapport(self._rapport, self.doc.validations)
@@ -414,61 +539,6 @@ class MainFrame(wx.Frame):
         )
         indiquer("Rapport d'audit exporté.")
 
-    def _sur_detecter_tableaux(self, event):
-        """Repère les tableaux visuels qui ne sont pas balisés."""
-        if not self.doc.est_ouvert or not self.doc.chemin:
-            self._dire_aucun_doc()
-            return
-        from ..core import detection_tableaux as detection
-
-        if self._modifie:
-            rep = wx.MessageBox(
-                "Des modifications ne sont pas enregistrées. La détection "
-                "porte sur le fichier tel qu'il est sur le disque.\n\n"
-                "Continuer ?",
-                "Modifications non enregistrées",
-                wx.YES_NO | wx.ICON_WARNING,
-            )
-            if rep != wx.YES:
-                return
-
-        self.SetStatusText("Analyse des pages en cours…")
-        announce("Analyse en cours, veuillez patienter.")
-        wx.BeginBusyCursor()
-        try:
-            resultats = detection.detecter_dans_document(self.doc.chemin)
-        except detection.DetectionIndisponible as e:
-            wx.EndBusyCursor()
-            self.SetStatusText("")
-            wx.MessageBox(str(e), "Fonction indisponible",
-                          wx.OK | wx.ICON_INFORMATION)
-            return
-        except Exception as e:
-            wx.EndBusyCursor()
-            self.SetStatusText("")
-            wx.MessageBox(f"L'analyse a échoué : {e}", "Erreur",
-                          wx.OK | wx.ICON_ERROR)
-            return
-        wx.EndBusyCursor()
-        self.SetStatusText("")
-
-        if not resultats:
-            wx.MessageBox(
-                "Aucune zone ressemblant à un tableau n'a été détectée.\n\n"
-                "Cela ne prouve pas qu'il n'y en a pas : la détection repose "
-                "sur l'alignement du texte et peut manquer des mises en page "
-                "irrégulières.",
-                "Aucun tableau détecté", wx.OK | wx.ICON_INFORMATION,
-            )
-            return
-
-        total = sum(len(g) for g in resultats.values())
-        from .detection_tableaux_dialog import DetectionTableauxDialog
-        indiquer(f"{total} grille détectée.")
-        dlg = DetectionTableauxDialog(self, self.doc.chemin, resultats)
-        dlg.ShowModal()
-        dlg.Destroy()
-
     def _sur_tableaux(self, event):
         """Ouvre la correction des tableaux du document."""
         if not self.doc.est_ouvert or self._rapport is None:
@@ -527,17 +597,20 @@ class MainFrame(wx.Frame):
         dlg.Destroy()
 
     # ------------------------------------------------ modifier et annuler
-    def _executer(self, libelle, operation, par_page=False):
+    def _executer(self, libelle, operation, par_page=False,
+                  pages_intactes=False):
         """
         Exécute une opération sous contrôle du texte et du rendu. En cas
         d'échec, le document revient à son état précédent et on l'explique.
         Renvoie (réussi, résultat).
         """
-        methode = self.doc.executer_par_page if par_page else self.doc.executer
+        def travail():
+            if par_page:
+                return self.doc.executer_par_page(libelle, operation)
+            return self.doc.executer(libelle, operation, pages_intactes)
         try:
             resultat = executer_avec_attente(
-                self, f"{libelle} et contrôle de chaque page…",
-                lambda: methode(libelle, operation))
+                self, f"{libelle} et contrôle de chaque page…", travail)
         except Exception as e:
             self._recharger_structure()
             wx.MessageBox(
@@ -700,8 +773,8 @@ class MainFrame(wx.Frame):
             "\n\n"
             "TagWright va regrouper leur texte en paragraphes et proposer des "
             "titres d'après la taille des caractères. Listes, tableaux et "
-            "liens ne sont pas encore reconnus : ils deviennent des "
-            "paragraphes.\n\n"
+            "liens deviennent d'abord des paragraphes : le parcours guidé "
+            "(F4) propose ensuite de les créer.\n\n"
             "Cette fonction est expérimentale. TagWright compare chaque page "
             "avant et après : si le texte ou l'apparence change, la page est "
             "laissée intacte. Ctrl+Z annule l'opération.\n\n"
@@ -900,6 +973,7 @@ class MainFrame(wx.Frame):
         self._marquer_modifie()
         # TOUT l'arbre : changer le rôle d'un titre peut modifier les problèmes
         # des titres voisins.
+        self._lecture_a_jour = False
         self._recalculer_audit()
         # Rafraîchir aussi la zone propriétés (problèmes + état validé).
         self.props_panel.afficher(
@@ -994,6 +1068,10 @@ class MainFrame(wx.Frame):
         self.verapdf_panel.reinitialiser()
         self._rapport = None
         self._modifie = False
+        self._lecture_a_jour = False
+        self.lecture_panel.charger([])
+        self.apercu.ouvrir(None)
+        self.props_panel.afficher(None)
         self._maj_titre_fenetre()
         self.SetStatusText("PDF fermé.")
 
@@ -1022,9 +1100,8 @@ class MainFrame(wx.Frame):
         wx.MessageBox(
             "TagWright\n"
             "Éditeur de PDF accessible, pensé pour NVDA dès le départ.\n\n"
-            f"Version {__version__}. On peut "
-            "ajouter les textes alternatifs, changer les rôles et déclarer "
-            "des éléments décoratifs.\n"
+            f"Version {__version__}. Le parcours guidé (F4) mène de "
+            "l'ouverture du document à sa validation.\n"
             "Référentiel : WCAG 2.2 AA + PDF/UA.\n"
             "Le balisage automatique est expérimental : relisez son résultat."
             "\n\n"
@@ -1040,6 +1117,7 @@ class MainFrame(wx.Frame):
         if not self._verifier_modifs_avant_action():
             event.Veto()
             return
+        self.verapdf_panel.annuler()
         self.doc.fermer()
         event.Skip()
 

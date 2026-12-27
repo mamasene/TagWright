@@ -1,0 +1,31 @@
+# Grille de test au lecteur d'écran
+
+À remplir avant chaque version, avec NVDA, JAWS et le Narrateur. Prenez une copie
+d'un vrai document. Notez pour chaque ligne : oui, non, ou ce qui a été entendu.
+
+Version testée : … Lecteur d'écran et version : … Windows : … Date : …
+
+| N° | Ce que vous faites | Ce que vous devez entendre |
+| --- | --- | --- |
+| 1 | Ctrl+O, choisir un PDF | Le nom du fichier, puis le nombre de problèmes |
+| 2 | F6, puis flèches dans l'arbre | Le rôle, puis le texte ; « PROBLÈME » s'il y en a un |
+| 3 | Alt+Maj+Bas sur un paragraphe | L'élément, puis où il a été déplacé |
+| 4 | Touche Applications dans l'arbre | Le menu des actions sur l'élément |
+| 5 | Menu Structure, « Fusionner avec les suivants » | Le titre de la boîte, son explication, puis le champ « Nombre d'éléments » |
+| 6 | Changer le nombre, puis Tab | La liste des éléments concernés |
+| 7 | Ctrl+Z | Ce qui a été annulé |
+| 8 | F4 | « Parcours guidé », le nombre d'étapes à faire et la prochaine |
+| 9 | Flèches dans la liste des étapes | L'étape, son état et son détail |
+| 10 | Menu Outils, « Liens et champs de formulaire » | L'explication, puis la liste ; Tab mène à la description |
+| 11 | Menu Outils, « Créer les listes et sommaires », puis Espace | « Ignorer », puis « Appliquer » au second appui |
+| 12 | F7, puis flèches | Le document en texte continu |
+| 13 | Entrée sur une ligne de l'ordre de lecture | L'élément correspondant dans l'arbre |
+| 14 | Tab depuis l'arbre jusqu'à « Emplacement et apparence » | La page, la position, la taille et la couleur |
+| 15 | F9, « Valider » | Le début de la validation, puis le verdict, sans rien toucher |
+| 16 | F9, « Valider », puis Espace aussitôt | « Validation annulée » |
+
+À vérifier aussi, sans lecteur d'écran :
+
+- tout est lisible avec un zoom d'affichage de Windows à 200 % ;
+- tout est lisible avec un thème de contraste élevé ;
+- le focus est toujours visible.

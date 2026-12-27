@@ -1,10 +1,8 @@
 """
 Dialogue de détection des tableaux visuels non balisés.
 
-Présente les grilles repérées dans le document et permet à l'auditeur de les
-examiner. À ce stade, TagWright signale : il ne transforme rien. C'est déjà
-utile, car un tableau non balisé est invisible dans l'arbre de structure — on
-ne peut pas corriger ce qu'on ne voit pas.
+Présente les grilles repérées. L'auditeur choisit celles qui sont de vrais
+tableaux, et TagWright les balise.
 """
 
 import wx
@@ -13,9 +11,9 @@ from .a11y import indiquer, set_accessible_name
 
 class DetectionTableauxDialog(wx.Dialog):
 
-    def __init__(self, parent, chemin_pdf, resultats):
+    def __init__(self, parent, resultats, convertible=True):
         super().__init__(parent, title="Tableaux non balisés détectés",
-                         size=(760, 560),
+                         size=(760, 640),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._resultats = resultats     # {index_page: [grilles]}
         self._entrees = []              # (page, grille) dans l'ordre affiché
@@ -51,18 +49,27 @@ class DetectionTableauxDialog(wx.Dialog):
         set_accessible_name(self.apercu, "Contenu de la grille sélectionnée")
         sizer.Add(self.apercu, 1, wx.EXPAND | wx.ALL, 10)
 
-        note = wx.StaticText(
-            self,
-            label="TagWright ne transforme pas encore ces zones en tableaux "
-                  "balisés. Cette détection sert à les repérer, pour les "
-                  "signaler dans un audit ou les corriger à la source.",
-        )
-        note.Wrap(700)
-        sizer.Add(note, 0, wx.LEFT | wx.RIGHT, 10)
+        if not convertible:
+            sizer.Add(wx.StaticText(
+                self, label="Le document n'est pas balisé. Créez d'abord le "
+                            "balisage (menu Outils) pour pouvoir créer ces "
+                            "tableaux."), 0, wx.LEFT | wx.RIGHT, 10)
+        self.case_colonnes = wx.CheckBox(
+            self, label="La &première ligne contient les en-têtes")
+        self.case_colonnes.SetValue(True)
+        self.case_lignes = wx.CheckBox(
+            self, label="La première c&olonne contient aussi des en-têtes")
+        for case in (self.case_colonnes, self.case_lignes):
+            case.Enable(convertible)
+            sizer.Add(case, 0, wx.LEFT | wx.TOP, 10)
 
         ligne = wx.BoxSizer(wx.HORIZONTAL)
         ligne.AddStretchSpacer()
-        ligne.Add(wx.Button(self, wx.ID_OK, "&Fermer"), 0)
+        creer = wx.Button(self, wx.ID_APPLY, "C&réer ce tableau")
+        creer.Enable(convertible)
+        creer.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_APPLY))
+        ligne.Add(creer, 0, wx.RIGHT, 8)
+        ligne.Add(wx.Button(self, wx.ID_CANCEL, "&Fermer"), 0)
         sizer.Add(ligne, 0, wx.EXPAND | wx.ALL, 10)
 
         self.SetSizer(sizer)
@@ -87,6 +94,13 @@ class DetectionTableauxDialog(wx.Dialog):
         if index:
             self.liste.Select(0)
             self.liste.Focus(0)
+            self.liste.SetFocus()
+
+    def resultat(self) -> tuple:
+        """(page, grille, en-têtes en 1re ligne, en-têtes en 1re colonne)"""
+        page, grille = self._entrees[max(self.liste.GetFirstSelected(), 0)]
+        return (page, grille, self.case_colonnes.GetValue(),
+                self.case_lignes.GetValue())
 
     def _mot_fiabilite(self, confiance) -> str:
         """Traduit la confiance en mot, plus parlant qu'un nombre."""

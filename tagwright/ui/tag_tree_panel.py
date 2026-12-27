@@ -16,9 +16,10 @@ from .a11y import indiquer, set_accessible_name
 class TagTreePanel(wx.Panel):
     """Panneau contenant l'arbre de structure réel, navigable au clavier."""
 
-    def __init__(self, parent, on_selection_changed=None):
+    def __init__(self, parent, on_selection_changed=None, on_menu=None):
         super().__init__(parent)
         self._on_selection_changed = on_selection_changed
+        self._on_menu = on_menu
         self._racine_item = None
 
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -36,6 +37,8 @@ class TagTreePanel(wx.Panel):
         self.SetSizer(sizer)
 
         self.tree.Bind(wx.EVT_TREE_SEL_CHANGED, self._on_sel_changed)
+        # Clic droit, touche Applications ou Maj+F10.
+        self.tree.Bind(wx.EVT_TREE_ITEM_MENU, self._sur_menu)
 
         self._afficher_message("Ouvrez un PDF pour voir sa structure.")
 
@@ -44,6 +47,10 @@ class TagTreePanel(wx.Panel):
         """
         Remplit l'arbre depuis un core.structure.RapportStructure.
         """
+        # Après une correction, garder ouvertes les branches qui l'étaient.
+        ouvertes = {n._objgen for i in self._items()
+                    if (n := self.tree.GetItemData(i)) is not None
+                    and self.tree.IsExpanded(i)} - {None}
         self.tree.DeleteAllItems()
 
         if not rapport.est_balise:
@@ -63,6 +70,9 @@ class TagTreePanel(wx.Panel):
         self._racine_item = racine
         for enfant in rapport.racine.enfants:
             self._ajouter(racine, enfant)
+        for item in self._items():
+            if self.tree.GetItemData(item)._objgen in ouvertes:
+                self.tree.Expand(item)
         self.tree.Expand(racine)
 
         nb = len(rapport.a_traiter)
@@ -110,6 +120,16 @@ class TagTreePanel(wx.Panel):
         if data is not None and self._on_selection_changed:
             self._on_selection_changed(data)
         event.Skip()
+
+    def _sur_menu(self, event):
+        if event.GetItem().IsOk():
+            self.tree.SelectItem(event.GetItem())
+        if self._on_menu:
+            self._on_menu()
+
+    def noeud_choisi(self):
+        item = self.tree.GetSelection()
+        return self.tree.GetItemData(item) if item.IsOk() else None
 
     def focus_tree(self):
         self.tree.SetFocus()
@@ -168,6 +188,11 @@ class TagTreePanel(wx.Panel):
                 self.tree.SetFocus()
                 return True
         return False
+
+    def _items(self) -> list:
+        items: list = []
+        self._collecter_items(self.tree.GetRootItem(), items)
+        return items
 
     def _collecter_items(self, item, acc):
         if not item.IsOk():

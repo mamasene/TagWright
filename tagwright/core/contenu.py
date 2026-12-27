@@ -44,6 +44,7 @@ class Caractere:
     cos: float          # direction de l'écriture
     sin: float
     gras: bool
+    couleur: object = None    # gris, (r, v, b) ou (c, m, j, n), de 0 à 1
 
 
 @dataclass
@@ -91,7 +92,7 @@ class _Lecteur(PDFTextDevice):
             y_fin=f + d * rise + b * dx + d * dy,
             taille=abs(fontsize) * math.sqrt(abs(a * d - b * c)),
             cos=round(a / norme, 3), sin=round(b / norme, 3),
-            gras=_est_gras(font),
+            gras=_est_gras(font), couleur=graphicstate.ncolor,
         ))
         return avance
 

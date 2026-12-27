@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Optional
@@ -35,6 +36,10 @@ from typing import Optional
 # Profils veraPDF utiles pour l'accessibilité.
 PROFIL_PDFUA1 = "ua1"   # PDF/UA-1 (ISO 14289-1) — le plus courant
 PROFIL_PDFUA2 = "ua2"   # PDF/UA-2 (ISO 14289-2)
+
+
+class ValidationAnnulee(Exception):
+    """L'utilisateur a interrompu la validation."""
 
 
 class VeraPDFIndisponible(Exception):
@@ -239,13 +244,16 @@ def _env_avec_java():
 def valider(chemin_pdf: str,
             profil: str = PROFIL_PDFUA1,
             chemin_verapdf: Optional[str] = None,
-            timeout: int = 120) -> RapportVeraPDF:
+            timeout: int = 600, annulation=None) -> RapportVeraPDF:
     """
     Valide un PDF avec veraPDF et renvoie un RapportVeraPDF.
 
     Lève VeraPDFIndisponible si veraPDF est introuvable. Si veraPDF tourne
     mais signale une erreur (fichier illisible…), le rapport est renvoyé avec
     le champ .erreur renseigné.
+
+    annulation, un threading.Event, arrête veraPDF dès qu'il est posé :
+    ValidationAnnulee est alors levée.
     """
     if not os.path.isfile(chemin_pdf):
         raise FileNotFoundError(f"Fichier introuvable : {chemin_pdf}")
@@ -271,7 +279,7 @@ def valider(chemin_pdf: str,
         with open(copie, "wb") as f:
             f.write(donnees)
         rap = _executer(base + ["-f", profil, "--format", "xml", copie],
-                        profil, timeout, exe, chemin_pdf)
+                        profil, timeout, exe, chemin_pdf, annulation)
     rap.empreinte = empreinte
     return rap
 
@@ -312,8 +320,26 @@ def commande_verapdf(exe: str) -> list:
     ]
 
 
+def _attendre(cmd, timeout, annulation, **options) -> tuple:
+    """Lance le programme. Renvoie (code, sortie, erreurs)."""
+    fin = time.monotonic() + timeout
+    with subprocess.Popen(cmd, **options) as proc:
+        while True:
+            try:
+                sortie, err = proc.communicate(timeout=0.2)
+                return proc.returncode, sortie or "", err or ""
+            except subprocess.TimeoutExpired:
+                annule = annulation is not None and annulation.is_set()
+                if annule or time.monotonic() > fin:
+                    proc.kill()
+                    proc.communicate()
+                    if annule:
+                        raise ValidationAnnulee from None
+                    raise
+
+
 def _executer(cmd: list, profil: str, timeout: int, exe: str,
-              chemin_pdf: str) -> RapportVeraPDF:
+              chemin_pdf: str, annulation=None) -> RapportVeraPDF:
     """Lance veraPDF, sans interpréteur de commandes, et lit son rapport."""
     diag = [f"Exécutable : {exe}", f"PDF : {chemin_pdf}",
             f"Arguments : {cmd}"]
@@ -321,10 +347,12 @@ def _executer(cmd: list, profil: str, timeout: int, exe: str,
     # lecteur d'écran. La constante n'existe pas ailleurs.
     drapeaux = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        proc = subprocess.run(
-            cmd, shell=False, capture_output=True, text=True, timeout=timeout,
-            encoding="utf-8", errors="replace", env=_env_avec_java(),
-            creationflags=drapeaux)
+        code, sortie, err = _attendre(
+            cmd, timeout, annulation, shell=False, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8",
+            errors="replace", env=_env_avec_java(), creationflags=drapeaux)
+    except ValidationAnnulee:
+        raise
     except subprocess.TimeoutExpired:
         rap = RapportVeraPDF(profil=profil)
         rap.erreur = (f"veraPDF n'a pas répondu dans le délai imparti "
@@ -337,9 +365,7 @@ def _executer(cmd: list, profil: str, timeout: int, exe: str,
         rap.diagnostic = "\n".join(diag) + f"\nException : {e!r}"
         return rap
 
-    sortie = proc.stdout or ""
-    err = proc.stderr or ""
-    diag.append(f"Code de retour : {proc.returncode}")
+    diag.append(f"Code de retour : {code}")
     diag.append(f"Taille sortie standard : {len(sortie)} caractères")
     diag.append(f"Taille sortie erreur : {len(err)} caractères")
     if err.strip():

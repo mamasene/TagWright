@@ -18,8 +18,8 @@ pour un lecteur d'écran.
 
 Ce module fournit la lecture de la grille d'un tableau, la requalification
 des cellules, et la pose des attributs Scope. Les tableaux complexes (cellules
-fusionnées, en-têtes multiples) demandent l'attribut Headers, qui relève d'un
-travail plus fin : le module signale ces cas plutôt que de deviner.
+fusionnées, en-têtes multiples) demandent RowSpan, ColSpan et Headers : voir
+definir_etendue et associer_entetes.
 """
 
 import pikepdf
@@ -94,10 +94,9 @@ def decrire_tableau(element_table) -> dict:
     """
     grille = lire_grille(element_table)
     nb_th = nb_td = th_sans_scope = 0
-    largeurs = set()
+    colonnes = set(largeurs(element_table))
 
     for ligne in grille:
-        largeurs.add(len(ligne))
         for cellule in ligne:
             if _role(cellule) == "TH":
                 nb_th += 1
@@ -108,14 +107,14 @@ def decrire_tableau(element_table) -> dict:
 
     return {
         "lignes": len(grille),
-        "colonnes": max(largeurs) if largeurs else 0,
+        "colonnes": max(colonnes, default=0),
         "nb_th": nb_th,
         "nb_td": nb_td,
         "th_sans_scope": th_sans_scope,
         # Un tableau dont les lignes n'ont pas toutes le même nombre de
-        # cellules comporte probablement des fusions : la correction
+        # colonnes a probablement des fusions non déclarées : la correction
         # automatique n'est alors pas fiable.
-        "irregulier": len(largeurs) > 1,
+        "irregulier": len(colonnes) > 1,
         "grille": grille,
     }
 
@@ -161,46 +160,144 @@ def definir_scope(pdf, cellule, scope: str) -> None:
     if _role(cellule) != "TH":
         cellule.S = Name.TH
 
-    attributs = cellule.get("/A")
-    dico_table = None
+    definir_attribut(pdf, cellule, "/Scope", Name("/" + scope))
 
-    if isinstance(attributs, pikepdf.Dictionary):
-        if str(attributs.get("/O") or "") == "/Table":
-            dico_table = attributs
-    elif isinstance(attributs, pikepdf.Array):
-        for i in range(len(attributs)):
-            d = attributs[i]
-            if isinstance(d, pikepdf.Dictionary) and \
-                    str(d.get("/O") or "") == "/Table":
-                dico_table = d
-                break
 
-    if dico_table is None:
-        # Créer un dictionnaire d'attributs de propriétaire « Table ».
-        dico_table = pdf.make_indirect(Dictionary(O=Name.Table))
+def _dicos_attributs(cellule) -> list:
+    a = cellule.get("/A")
+    if isinstance(a, pikepdf.Dictionary):
+        return [a]
+    if isinstance(a, pikepdf.Array):
+        return [d for d in a if isinstance(d, pikepdf.Dictionary)]
+    return []
+
+
+def lire_attribut(cellule, cle):
+    """Valeur d'un attribut de tableau (RowSpan, Headers…), ou None."""
+    for d in _dicos_attributs(cellule):
+        if d.get(cle) is not None:
+            return d[cle]
+    return None
+
+
+def definir_attribut(pdf, cellule, cle: str, valeur) -> None:
+    """Écrit un attribut de tableau, ou l'efface si valeur vaut None."""
+    for d in _dicos_attributs(cellule):
+        if cle in d:
+            del d[cle]
+    if valeur is None:
+        return
+    dico = next((d for d in _dicos_attributs(cellule)
+                 if contenu.nom(d.get("/O")) == "Table"), None)
+    if dico is None:
+        dico = pdf.make_indirect(Dictionary(O=Name.Table))
+        attributs = cellule.get("/A")
         if attributs is None:
-            cellule.A = dico_table
+            cellule.A = dico
         elif isinstance(attributs, pikepdf.Array):
-            attributs.append(dico_table)
+            attributs.append(dico)
         else:
-            cellule.A = Array([attributs, dico_table])
+            cellule.A = Array([attributs, dico])
+    dico[cle] = valeur
 
-    dico_table[Name("/Scope")] = Name("/" + scope)
+
+# ------------------------------------------- cellules fusionnées, Headers
+
+def lire_etendue(cellule) -> tuple:
+    """(lignes, colonnes) couvertes par la cellule."""
+    def entier(cle):
+        try:
+            return min(max(int(lire_attribut(cellule, cle) or 1), 1), 1000)
+        except (TypeError, ValueError):
+            return 1
+    return entier("/RowSpan"), entier("/ColSpan")
+
+
+def definir_etendue(pdf, cellule, lignes: int, colonnes: int) -> None:
+    for cle, n in (("/RowSpan", lignes), ("/ColSpan", colonnes)):
+        definir_attribut(pdf, cellule, cle, n if n > 1 else None)
+
+
+def grille_logique(element_table) -> list:
+    """
+    Place réelle de chaque cellule, fusions comprises :
+    [(ligne, colonne, lignes couvertes, colonnes couvertes, cellule)].
+    """
+    occupees: set = set()
+    resultat = []
+    for i, ligne in enumerate(lire_grille(element_table)):
+        colonne = 0
+        for cellule in ligne:
+            while (i, colonne) in occupees:
+                colonne += 1
+            haut, large = lire_etendue(cellule)
+            occupees |= {(i + a, colonne + b)
+                         for a in range(haut) for b in range(large)}
+            resultat.append((i, colonne, haut, large, cellule))
+            colonne += large
+    return resultat
+
+
+def largeurs(element_table) -> list:
+    """Nombre de colonnes de chaque ligne, fusions comprises."""
+    grille = grille_logique(element_table)
+    return [sum(large for i, _, haut, large, _ in grille
+                if i <= ligne < i + haut)
+            for ligne in range(len(lire_grille(element_table)))]
+
+
+def associer_entetes(pdf, element_table) -> int:
+    """
+    Écrit sur chaque donnée la liste de ses en-têtes (Headers), d'après la
+    portée et la place des en-têtes. C'est ce qu'il faut à un tableau complexe.
+    Renvoie le nombre de cellules reliées.
+    """
+    grille = grille_logique(element_table)
+    entetes = [g for g in grille if _role(g[4]) == "TH"]
+    if not entetes:
+        raise TableauError("Ce tableau n'a aucun en-tête (TH).")
+    if any(not lire_scope(g[4]) for g in entetes):
+        raise TableauError("Donnez d'abord une portée à chaque en-tête.")
+    reliees = 0
+    for i, j, haut, large, cellule in grille:
+        if _role(cellule) != "TD":
+            continue
+        cles = []
+        for a, b, h, w, th in entetes:
+            portee = lire_scope(th)
+            colonne = portee in ("Column", "Both") and a < i \
+                and b < j + large and j < b + w
+            rangee = portee in ("Row", "Both") and b < j \
+                and a < i + haut and i < a + h
+            if colonne or rangee:
+                cles.append(_identifiant(pdf, th))
+        definir_attribut(pdf, cellule, "/Headers", Array(
+            [pikepdf.String(c) for c in cles]) if cles else None)
+        reliees += bool(cles)
+    return reliees
+
+
+def _identifiant(pdf, element) -> str:
+    """L'identifiant de l'élément, créé et inscrit s'il n'en a pas."""
+    if element.get("/ID") is None:
+        element.ID = pikepdf.String(f"tw-{element.objgen[0]}")
+    cle = str(element.ID)
+    racine = pdf.Root.StructTreeRoot
+    if "/IDTree" not in racine:
+        racine.IDTree = pdf.make_indirect(Dictionary(Names=Array([])))
+    noms = pikepdf.NameTree(racine.IDTree)
+    if cle in noms and noms[cle].objgen != element.objgen:
+        element.ID = pikepdf.String(f"{cle}-{element.objgen[0]}")
+        cle = str(element.ID)
+    noms[cle] = element
+    return cle
 
 
 def retirer_scope(cellule) -> None:
     """Retire l'attribut Scope d'une cellule, s'il existe."""
-    a = cellule.get("/A")
-    dicos = []
-    if isinstance(a, pikepdf.Array):
-        for i in range(len(a)):
-            if isinstance(a[i], pikepdf.Dictionary):
-                dicos.append(a[i])
-    elif isinstance(a, pikepdf.Dictionary):
-        dicos.append(a)
-    for d in dicos:
+    for d in _dicos_attributs(cellule):
         if "/Scope" in d:
-            del d[Name("/Scope")]
+            del d["/Scope"]
 
 
 # ------------------------------------------------- requalification TD -> TH

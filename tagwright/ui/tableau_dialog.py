@@ -16,7 +16,7 @@ class TableauDialog(wx.Dialog):
 
     def __init__(self, parent, pdf, noeud_table, textes):
         super().__init__(parent, title="Corriger le tableau",
-                         size=(720, 520),
+                         size=(860, 600),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._textes = textes
         self._pdf = pdf
@@ -44,7 +44,7 @@ class TableauDialog(wx.Dialog):
         sizer.Add(self.liste, 1, wx.EXPAND | wx.ALL, 8)
 
         # Édition de la cellule sélectionnée.
-        grille = wx.FlexGridSizer(2, 2, 6, 10)
+        grille = wx.FlexGridSizer(cols=2, vgap=6, hgap=10)
         grille.AddGrowableCol(1)
 
         grille.Add(wx.StaticText(self, label="&Rôle :"), 0,
@@ -64,10 +64,22 @@ class TableauDialog(wx.Dialog):
             "Portée de l'en-tête : Column pour toute la colonne, Row pour "
             "toute la ligne, Both pour les deux. Obligatoire sur un TH.")
         grille.Add(self.choix_scope, 0, wx.EXPAND)
+        self.etendues = []
+        for etiquette, nom in (
+                ("&Lignes occupées :", "Nombre de lignes occupées par la "
+                                       "cellule, si elle est fusionnée"),
+                ("C&olonnes occupées :", "Nombre de colonnes occupées par la "
+                                         "cellule, si elle est fusionnée")):
+            grille.Add(wx.StaticText(self, label=etiquette), 0,
+                       wx.ALIGN_CENTER_VERTICAL)
+            champ = wx.SpinCtrl(self, min=1, max=1000, initial=1)
+            set_accessible_name(champ, nom)
+            grille.Add(champ, 0)
+            self.etendues.append(champ)
         sizer.Add(grille, 0, wx.EXPAND | wx.ALL, 8)
 
         ligne = wx.BoxSizer(wx.HORIZONTAL)
-        self.btn_appliquer = wx.Button(self, label="A&ppliquer à la cellule")
+        self.btn_appliquer = wx.Button(self, label="Appli&quer à la cellule")
         self.btn_appliquer.Bind(wx.EVT_BUTTON, self._on_appliquer_cellule)
         ligne.Add(self.btn_appliquer, 0, wx.RIGHT, 8)
 
@@ -78,6 +90,10 @@ class TableauDialog(wx.Dialog):
         self.btn_verifier = wx.Button(self, label="&Vérifier la cohérence")
         self.btn_verifier.Bind(wx.EVT_BUTTON, self._on_verifier)
         ligne.Add(self.btn_verifier, 0, wx.RIGHT, 8)
+
+        self.btn_headers = wx.Button(self, label="Relier au&x en-têtes")
+        self.btn_headers.Bind(wx.EVT_BUTTON, self._on_headers)
+        ligne.Add(self.btn_headers, 0, wx.RIGHT, 8)
 
         ligne.AddStretchSpacer()
         ligne.Add(wx.Button(self, wx.ID_OK, "&Fermer"), 0)
@@ -155,6 +171,9 @@ class TableauDialog(wx.Dialog):
         cible = scope if scope in tableaux.SCOPES else "(aucune)"
         i = self.choix_scope.FindString(cible)
         self.choix_scope.SetSelection(i if i != wx.NOT_FOUND else 0)
+        for champ, n in zip(self.etendues, tableaux.lire_etendue(cellule),
+                            strict=True):
+            champ.SetValue(n)
 
         # Annonce parlante : ce que contient la cellule et ce qui lui manque.
         texte = tableaux.texte_cellule(cellule, self._textes_page)
@@ -183,6 +202,8 @@ class TableauDialog(wx.Dialog):
             else:
                 tableaux.definir_role_cellule(cellule, role)
                 tableaux.retirer_scope(cellule)
+            tableaux.definir_etendue(
+                self._pdf, cellule, *(c.GetValue() for c in self.etendues))
         except Exception as e:
             wx.MessageBox(f"Modification impossible : {e}",
                           "Erreur", wx.OK | wx.ICON_ERROR)
@@ -202,6 +223,20 @@ class TableauDialog(wx.Dialog):
                      "restant(s) à vérifier.")
         else:
             announce("Cellule modifiée. Tableau cohérent.")
+
+    def _on_headers(self, event):
+        """Écrit Headers sur chaque donnée, pour un tableau complexe."""
+        if self._element is None:
+            return
+        try:
+            n = tableaux.associer_entetes(self._pdf, self._element)
+        except tableaux.TableauError as e:
+            wx.MessageBox(str(e), "Impossible pour l'instant",
+                          wx.OK | wx.ICON_INFORMATION)
+            return
+        self._modifie = True
+        self._remplir()
+        announce(f"{n} cellules reliées à leurs en-têtes.")
 
     def _on_verifier(self, event):
         """Signale les incohérences du tableau, sans rien corriger."""

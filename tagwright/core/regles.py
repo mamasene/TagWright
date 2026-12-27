@@ -406,8 +406,7 @@ def _xfa(c):
 
 @regle("DOC-09", "Un long document a des signets", wcag=("2.4.5",),
        priorite=MINEUR,
-       correction="Créer les signets à partir des titres, dans le logiciel "
-                  "d'origine.")
+       correction="Menu Outils, « Créer les signets ».")
 def _signets(c):
     if len(c.pdf.pages) <= 20:
         raise NonApplicable("document de 20 pages ou moins")
@@ -716,7 +715,8 @@ def _legende(c, type_, derniere):
 @regle("LIS-01", "Les listes sont bien construites", wcag=("1.3.1",),
        matterhorn=("09-005",),
        verapdf=("7.2-17", "7.2-18", "7.2-19", "7.2-20", "7.2-40"),
-       correction="Structure attendue : L, puis LI, puis Lbl et LBody.")
+       correction="Structure attendue : L, puis LI, puis Lbl et LBody. Menu "
+                  "Structure : « Envelopper » ou « Transformer en liste ».")
 def _listes(c):
     yield from _emboitement(c, "L", "LI", "LBody")
     yield from _legende(c, "L", False)
@@ -851,7 +851,8 @@ def _coherence(c):
 
 @regle("TAB-05", "Les lignes d'un tableau ont le même nombre de colonnes",
        wcag=("1.3.1",), verapdf=("7.2-42", "7.2-43"),
-       correction="Compléter la ligne, ou déclarer les cellules fusionnées.")
+       correction="Menu Outils, « Corriger les tableaux » : indiquer les lignes "
+                  "et colonnes occupées par une cellule fusionnée.")
 def _regularite(c):
     for table in c.exiger_type("Table"):
         reports: dict = {}         # {colonne: lignes encore occupées}
@@ -905,8 +906,7 @@ def _notes(c):
 @regle("LIE-01", "Chaque lien est balisé comme lien",
        wcag=("1.3.1", "4.1.2"), matterhorn=("28-011",),
        verapdf=("7.18.5-1",), priorite=BLOQUANT,
-       correction="À corriger dans le logiciel d'origine : TagWright ne crée "
-                  "pas encore les liens.")
+       correction="Menu Outils, « Liens et champs de formulaire ».")
 def _liens_balises(c):
     liens = c.annotations_de("Link")
     c.exiger_balisage()
@@ -928,8 +928,8 @@ def _vers(annotation) -> str:
 
 @regle("LIE-02", "Chaque lien a une description", wcag=("2.4.4",),
        matterhorn=("28-012",), verapdf=("7.18.5-2", "7.18.1-2"),
-       correction="Renseigner le contenu (Contents) du lien dans le logiciel "
-                  "d'origine.")
+       correction="Menu Outils, « Liens et champs de formulaire » : relire la "
+                  "description proposée.")
 def _liens_decrits(c):
     for i, a in c.annotations_de("Link"):
         noeud = c.references.get(a.objgen)
@@ -969,8 +969,8 @@ def _liens_vagues(c):
 @regle("FOR-01", "Chaque champ de formulaire a une étiquette",
        wcag=("1.3.1", "4.1.2"), matterhorn=("28-005",),
        verapdf=("7.18.1-3",), priorite=BLOQUANT,
-       correction="Renseigner l'infobulle (TU) du champ dans le logiciel "
-                  "d'origine.")
+       correction="Menu Outils, « Liens et champs de formulaire » : relire "
+                  "l'étiquette proposée.")
 def _champs(c):
     for i, a in c.annotations_de("Widget"):
         noeud = c.references.get(a.objgen)
@@ -1010,7 +1010,7 @@ def est_bouton(champ) -> bool:
 
 @regle("FOR-02", "Chaque champ est balisé comme champ", wcag=("4.1.2",),
        matterhorn=("28-010",), verapdf=("7.18.4-1",), priorite=BLOQUANT,
-       correction="À corriger dans le logiciel d'origine.")
+       correction="Menu Outils, « Liens et champs de formulaire ».")
 def _champs_balises(c):
     champs = c.annotations_de("Widget")
     c.exiger_balisage()
@@ -1051,8 +1051,8 @@ def _annotations(c):
 
 @regle("ANN-02", "La tabulation suit la structure", wcag=("2.4.3",),
        matterhorn=("28-008", "28-009"), verapdf=("7.18.3-1",),
-       correction="Régler l'ordre de tabulation sur « structure » dans le "
-                  "logiciel d'origine.")
+       correction="Menu Outils, « Liens et champs de formulaire » : TagWright "
+                  "règle la tabulation en même temps.")
 def _tabulation(c):
     pages = sorted({i for i, _ in c.annotations})
     if not pages:

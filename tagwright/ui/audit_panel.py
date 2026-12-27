@@ -39,7 +39,7 @@ class AuditPanel(wx.Panel):
         s.Add(self.couverture, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         ligne = wx.BoxSizer(wx.HORIZONTAL)
-        ligne.Add(wx.StaticText(self, label="A&fficher :"), 0,
+        ligne.Add(wx.StaticText(self, label="Affic&her :"), 0,
                   wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
         self.vue = wx.Choice(self, choices=["", "", ""])
         set_accessible_name(self.vue, "Afficher")
@@ -55,7 +55,7 @@ class AuditPanel(wx.Panel):
         set_accessible_name(self.liste, "Résultats de l'audit")
         s.Add(self.liste, 2, wx.EXPAND | wx.ALL, 6)
 
-        s.Add(wx.StaticText(self, label="&Détail :"), 0, wx.LEFT, 6)
+        s.Add(wx.StaticText(self, label="Déta&il :"), 0, wx.LEFT, 6)
         self.detail = wx.TextCtrl(
             self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         set_accessible_name(self.detail, "Détail de la ligne choisie")

@@ -59,12 +59,12 @@ class MetadataPanel(wx.Panel):
 
         # --- Auteur ---
         self.champ_auteur = self._ajouter_champ(
-            grille, "&Auteurs :", "Auteurs, séparés par des points-virgules",
+            grille, "A&uteurs :", "Auteurs, séparés par des points-virgules",
         )
 
         # --- Sujet ---
         self.champ_sujet = self._ajouter_champ(
-            grille, "&Sujet :", "Sujet du document",
+            grille, "Su&jet :", "Sujet du document",
         )
 
         # --- Mots-clés ---
@@ -77,7 +77,7 @@ class MetadataPanel(wx.Panel):
         # --- Case DisplayDocTitle ---
         self.case_afficher_titre = wx.CheckBox(
             self,
-            label="A&fficher le titre du document",
+            label="Affi&cher le titre du document",
         )
         set_accessible_name(
             self.case_afficher_titre,
