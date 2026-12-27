@@ -1,0 +1,470 @@
+"""
+Onglet « Validation PDF/UA » : lance veraPDF, le validateur de référence,
+et affiche son rapport de façon accessible (NVDA).
+
+TagWright donne SON audit maison (onglet Audit). veraPDF donne le verdict
+AUTORITAIRE de la norme PDF/UA. Cet onglet permet de croiser les deux :
+après avoir corrigé un document, on lance veraPDF pour confirmer la
+conformité selon la référence officielle.
+"""
+
+import wx
+from .a11y import set_accessible_name, announce
+from ..core import verapdf
+
+
+class VeraPDFPanel(wx.Panel):
+
+    def __init__(self, parent, get_chemin_pdf=None, on_poser_marqueur=None,
+                 get_rapport_structure=None, on_aller_au_noeud=None):
+        super().__init__(parent)
+        # Fonction fournie par la fenêtre : renvoie le chemin du PDF à valider
+        # (le fichier enregistré, car veraPDF lit un fichier sur disque).
+        self._get_chemin_pdf = get_chemin_pdf
+        # Fonction qui pose le marqueur PDF/UA dans le document en mémoire.
+        self._on_poser_marqueur = on_poser_marqueur
+        # Fonction qui renvoie le rapport de structure courant (l'arbre), pour
+        # relier une localisation veraPDF à l'élément à éditer.
+        self._get_rapport_structure = get_rapport_structure
+        # Fonction qui bascule sur l'onglet Structure et sélectionne un nœud.
+        self._on_aller_au_noeud = on_aller_au_noeud
+        self._dernier_diagnostic = ""
+        self._dernier_rapport = None
+        self._regles_affichees = []
+        # Contextes de la règle actuellement sélectionnée (pour le saut).
+        self._contextes_courants = []
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+
+        # Une seule ligne d'actions : le bouton principal en premier, les
+        # actions secondaires ensuite. Empiler plusieurs lignes de boutons
+        # alourdit inutilement l'interface.
+        ligne = wx.BoxSizer(wx.HORIZONTAL)
+        self.btn_valider = wx.Button(self, label="&Valider (veraPDF)")
+        self.btn_valider.Bind(wx.EVT_BUTTON, self._on_valider)
+        ligne.Add(self.btn_valider, 0, wx.RIGHT, 6)
+
+        self.btn_marqueur = wx.Button(self, label="Marqueur PDF/&UA…")
+        self.btn_marqueur.Bind(wx.EVT_BUTTON, self._on_marqueur)
+        ligne.Add(self.btn_marqueur, 0, wx.RIGHT, 6)
+
+        self.btn_config = wx.Button(self, label="&Emplacement…")
+        self.btn_config.Bind(wx.EVT_BUTTON, self._on_config)
+        ligne.Add(self.btn_config, 0, wx.RIGHT, 6)
+
+        self.btn_diag = wx.Button(self, label="&Diagnostic…")
+        self.btn_diag.Bind(wx.EVT_BUTTON, self._on_diagnostic)
+        ligne.Add(self.btn_diag, 0)
+        sizer.Add(ligne, 0, wx.ALL, 8)
+
+        # État de détection de veraPDF (une seule ligne d'information).
+        self.etat_verapdf = wx.StaticText(self, label="")
+        sizer.Add(self.etat_verapdf, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        # Verdict global (gros, lu en premier par NVDA après validation).
+        self.verdict = wx.StaticText(self, label="")
+        f = self.verdict.GetFont(); f.MakeBold(); f.SetPointSize(f.GetPointSize() + 2)
+        self.verdict.SetFont(f)
+        sizer.Add(self.verdict, 0, wx.ALL, 8)
+
+        # Synthèse chiffrée.
+        self.synthese = wx.StaticText(self, label="")
+        sizer.Add(self.synthese, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        # Liste des règles non conformes.
+        lbl = wx.StaticText(self, label="Règles PDF/UA non respectées :")
+        sizer.Add(lbl, 0, wx.LEFT | wx.TOP, 8)
+        self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.liste.InsertColumn(0, "Norme / clause", width=170)
+        self.liste.InsertColumn(1, "Règle", width=440)
+        self.liste.InsertColumn(2, "Occurrences", width=110)
+        set_accessible_name(self.liste, "Règles PDF/UA non respectées "
+                                        "selon veraPDF")
+        self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_regle_selectionnee)
+        sizer.Add(self.liste, 1, wx.EXPAND | wx.ALL, 8)
+
+        # Détail des occurrences de la règle sélectionnée.
+        lbl_det = wx.StaticText(
+            self, label="Détail de la règle :"
+        )
+        sizer.Add(lbl_det, 0, wx.LEFT | wx.TOP, 8)
+        self.detail = wx.TextCtrl(
+            self, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP,
+        )
+        set_accessible_name(self.detail,
+                            "Détail de la règle sélectionnée")
+        sizer.Add(self.detail, 1, wx.EXPAND | wx.ALL, 8)
+
+        # Liste des localisations : chaque ligne renvoie à un élément de
+        # l'arbre. Entrée ou double-clic saute à l'élément pour le corriger.
+        lbl_loc = wx.StaticText(
+            self, label="Localisations (Entrée pour y aller) :"
+        )
+        sizer.Add(lbl_loc, 0, wx.LEFT | wx.TOP, 8)
+        self.liste_loc = wx.ListBox(self, style=wx.LB_SINGLE)
+        set_accessible_name(
+            self.liste_loc,
+            "Localisations des occurrences. Entrée pour aller à l'élément."
+        )
+        self.liste_loc.Bind(wx.EVT_LISTBOX_DCLICK, self._on_aller_localisation)
+        self.liste_loc.Bind(wx.EVT_KEY_DOWN, self._on_touche_localisation)
+        # Capturer aussi la touche via char hook du contrôle (plus fiable
+        # quand la fenêtre parente intercepte Entrée par défaut).
+        self.liste_loc.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook_localisation)
+        sizer.Add(self.liste_loc, 1, wx.EXPAND | wx.ALL, 8)
+
+        # Bouton explicite : alternative garantie à la touche Entrée.
+        self.btn_aller = wx.Button(
+            self, label="&Aller à l'élément"
+        )
+        self.btn_aller.Bind(wx.EVT_BUTTON, self._on_aller_localisation)
+        sizer.Add(self.btn_aller, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        self.SetSizer(sizer)
+        self._etat_initial()
+
+    def _etat_initial(self):
+        self.verdict.SetLabel("")
+        self.synthese.SetLabel(
+            "Enregistrez votre PDF, puis lancez la validation."
+        )
+        self.liste.DeleteAllItems()
+        self._maj_etat_detection()
+
+    def _maj_etat_detection(self):
+        """Affiche si veraPDF est détecté, pour que l'utilisateur le sache."""
+        exe = verapdf.trouver_verapdf()
+        if exe:
+            self.etat_verapdf.SetLabel(f"veraPDF détecté : {exe}")
+        else:
+            self.etat_verapdf.SetLabel(
+                "veraPDF n'est pas détecté. Installez-le depuis verapdf.org, "
+                "puis cliquez « Indiquer l'emplacement de veraPDF »."
+            )
+
+    def _on_config(self, event):
+        """Laisse l'utilisateur pointer vers l'exécutable veraPDF."""
+        from ..core import reglages
+        with wx.FileDialog(
+            self,
+            "Sélectionnez l'exécutable veraPDF (verapdf.bat sous Windows)",
+            wildcard="Exécutable veraPDF (verapdf*;*.bat)|verapdf*;*.bat|"
+                     "Tous les fichiers (*.*)|*.*",
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        ) as dlg:
+            if dlg.ShowModal() == wx.ID_CANCEL:
+                return
+            chemin = dlg.GetPath()
+        reglages.ecrire("verapdf_path", chemin)
+        self._maj_etat_detection()
+        if verapdf.trouver_verapdf() == chemin:
+            wx.MessageBox(
+                f"veraPDF est maintenant configuré :\n{chemin}\n\n"
+                "Vous pouvez lancer la validation.",
+                "veraPDF configuré", wx.OK | wx.ICON_INFORMATION,
+            )
+            announce("veraPDF configuré. Vous pouvez valider.")
+
+    def _on_valider(self, event):
+        chemin = self._get_chemin_pdf() if self._get_chemin_pdf else None
+        if not chemin:
+            wx.MessageBox(
+                "Enregistrez d'abord le PDF (Ctrl+Maj+S). veraPDF valide un "
+                "fichier sur le disque, pas les modifications en mémoire.",
+                "Enregistrement requis", wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+
+        if verapdf.trouver_verapdf() is None:
+            self._afficher_indisponible()
+            return
+
+        self.verdict.SetLabel("Validation en cours…")
+        self.synthese.SetLabel(
+            "veraPDF analyse le document. Cela peut prendre de quelques "
+            "secondes à une minute sur un gros fichier, patientez."
+        )
+        announce("Validation veraPDF en cours, veuillez patienter.")
+        # Forcer le rafraîchissement de l'affichage avant le travail bloquant.
+        self.Update()
+        wx.GetApp().Yield()
+
+        try:
+            rap = verapdf.valider(chemin)
+        except verapdf.VeraPDFIndisponible:
+            self._afficher_indisponible()
+            return
+        except Exception as e:
+            # Aucune exception ne doit laisser l'écran muet.
+            self.verdict.SetLabel("Erreur pendant la validation")
+            self.synthese.SetLabel(
+                f"La validation n'a pas pu aboutir : {e}"
+            )
+            self.liste.DeleteAllItems()
+            wx.MessageBox(
+                f"La validation veraPDF a rencontré une erreur :\n\n{e}\n\n"
+                "Vérifiez que le chemin de veraPDF est correct et que le PDF "
+                "est bien enregistré.",
+                "Erreur de validation", wx.OK | wx.ICON_ERROR,
+            )
+            announce("La validation a échoué.")
+            return
+
+        self._afficher_rapport(rap, chemin)
+
+    def _afficher_indisponible(self):
+        self.verdict.SetLabel("veraPDF n'est pas installé")
+        self.synthese.SetLabel(
+            "Pour valider selon la norme officielle, installez veraPDF "
+            "depuis verapdf.org (il nécessite Java), puis cliquez "
+            "« Indiquer l'emplacement de veraPDF »."
+        )
+        self.liste.DeleteAllItems()
+        self._maj_etat_detection()
+        announce("veraPDF n'est pas installé sur cet ordinateur.")
+        # Boîte de dialogue explicite : impossible à manquer, bien annoncée.
+        wx.MessageBox(
+            "TagWright n'a pas trouvé veraPDF sur cet ordinateur.\n\n"
+            "1. Installez veraPDF (gratuit) depuis verapdf.org — il a besoin "
+            "de Java.\n"
+            "2. Revenez ici et cliquez « Indiquer l'emplacement de veraPDF » "
+            "pour pointer vers le fichier verapdf.bat.\n\n"
+            "Le reste de TagWright fonctionne sans veraPDF ; seule cette "
+            "validation officielle le requiert.",
+            "veraPDF introuvable", wx.OK | wx.ICON_INFORMATION,
+        )
+
+    def _on_diagnostic(self, event):
+        """Affiche le diagnostic technique de la dernière validation."""
+        texte = self._dernier_diagnostic or (
+            "Aucune validation n'a encore été lancée. Cliquez d'abord sur "
+            "« Valider », puis revenez ici pour voir le détail technique."
+        )
+        dlg = wx.Dialog(self, title="Diagnostic technique veraPDF",
+                        size=(700, 500))
+        s = wx.BoxSizer(wx.VERTICAL)
+        lbl = wx.StaticText(dlg, label="Détail de la dernière validation "
+                                       "(sélectionnez et copiez pour partager) :")
+        s.Add(lbl, 0, wx.ALL, 8)
+        zone = wx.TextCtrl(
+            dlg, value=texte,
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP,
+        )
+        set_accessible_name(zone, "Diagnostic technique de la validation")
+        s.Add(zone, 1, wx.EXPAND | wx.ALL, 8)
+        btn = wx.Button(dlg, wx.ID_OK, "Fermer")
+        s.Add(btn, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
+        dlg.SetSizer(s)
+        zone.SetFocus()
+        dlg.ShowModal()
+        dlg.Destroy()
+
+    def _on_marqueur(self, event):
+        """Pose le marqueur d'identification PDF/UA, avec avertissement."""
+        if self._on_poser_marqueur is None:
+            return
+        rep = wx.MessageBox(
+            "Le marqueur PDF/UA DÉCLARE que le document est conforme à la "
+            "norme. Il doit être posé en DERNIÈRE étape, une fois tous les "
+            "autres problèmes corrigés — sinon le document affirmerait une "
+            "conformité qu'il n'a pas.\n\n"
+            "Conseil : lancez d'abord « Valider » ; n'ajoutez ce marqueur que "
+            "lorsque veraPDF ne signale plus que la clause 5 (le marqueur "
+            "lui-même).\n\n"
+            "Ajouter le marqueur PDF/UA-1 maintenant ?",
+            "Déclarer la conformité PDF/UA",
+            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
+        )
+        if rep != wx.YES:
+            return
+        try:
+            self._on_poser_marqueur()
+            wx.MessageBox(
+                "Le marqueur PDF/UA-1 a été ajouté au document en mémoire. "
+                "Enregistrez le document (Ctrl+Maj+S), puis relancez la "
+                "validation pour confirmer.",
+                "Marqueur ajouté", wx.OK | wx.ICON_INFORMATION,
+            )
+            announce("Marqueur PDF/UA ajouté. Enregistrez puis revalidez.")
+        except Exception as e:
+            wx.MessageBox(
+                f"Impossible d'ajouter le marqueur : {e}",
+                "Erreur", wx.OK | wx.ICON_ERROR,
+            )
+
+    def _on_regle_selectionnee(self, event):
+        """Affiche les infos et les localisations de la règle sélectionnée."""
+        idx = event.GetIndex()
+        if idx < 0 or idx >= len(self._regles_affichees):
+            return
+        regle = self._regles_affichees[idx]
+
+        # Zone de texte : infos générales sur la règle.
+        infos = [
+            f"Règle : {regle.specification} §{regle.clause}",
+            f"Type d'objet : {regle.objet}",
+            f"Nombre d'occurrences : {regle.nb_echecs}",
+        ]
+        n = len(regle.contextes)
+        if regle.nb_echecs > n > 0:
+            infos.append(
+                f"(veraPDF détaille {n} localisation(s) sur "
+                f"{regle.nb_echecs} — les autres suivent la même logique.)"
+            )
+        self.detail.SetValue("\n".join(infos))
+
+        # Liste cliquable : une ligne par localisation.
+        self.liste_loc.Clear()
+        self._contextes_courants = list(regle.contextes)
+        if regle.contextes:
+            from ..core import verapdf as _vera
+            for i, ctx in enumerate(regle.contextes, 1):
+                og = _vera.objgen_depuis_contexte(ctx)
+                # Libellé lisible : numéro + type d'objet final si connu.
+                repere = f"objet {og[0]}" if og else "élément"
+                self.liste_loc.Append(f"{i}. {repere} — {self._resumer(ctx)}")
+        else:
+            self.liste_loc.Append("Aucune localisation détaillée fournie.")
+
+        announce(f"Règle {regle.clause} sélectionnée, "
+                 f"{regle.nb_echecs} occurrence.")
+
+    def _resumer(self, contexte):
+        """Résumé court et lisible d'un contexte veraPDF (type d'élément)."""
+        import re
+        # Le dernier segment ressemble à "K[4](171 0 obj SEFigure Figure)".
+        # On en extrait le type lisible final (ex. "Figure", "Artifact").
+        m = re.findall(r'obj\s+\w+\s+(\w+)\)?\s*$', contexte)
+        if m:
+            return m[-1]
+        # Repli : dernier mot du chemin.
+        return contexte.rstrip(")").split()[-1][:40]
+
+    def _on_char_hook_localisation(self, event):
+        # EVT_CHAR_HOOK capte la touche avant que la fenêtre parente ne la
+        # traite comme validation par défaut. On n'intercepte QUE Entrée ;
+        # tout le reste (flèches, tabulation…) suit son cours normal.
+        code = event.GetKeyCode()
+        if code in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+            self._aller_localisation_courante()
+            return  # ne pas propager : on a traité Entrée
+        event.Skip()
+
+    def _on_touche_localisation(self, event):
+        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+            self._aller_localisation_courante()
+        else:
+            event.Skip()
+
+    def _on_aller_localisation(self, event):
+        self._aller_localisation_courante()
+
+    def _aller_localisation_courante(self):
+        """Saute à l'élément de l'arbre correspondant à la localisation."""
+        idx = self.liste_loc.GetSelection()
+        if idx < 0 or idx >= len(self._contextes_courants):
+            wx.MessageBox(
+                "Sélectionnez d'abord une localisation dans la liste, puis "
+                "appuyez sur Entrée ou sur le bouton « Aller à l'élément ».",
+                "Aucune localisation sélectionnée",
+                wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+        if self._get_rapport_structure is None or self._on_aller_au_noeud is None:
+            wx.MessageBox(
+                "La navigation vers l'élément n'est pas disponible dans ce "
+                "contexte.", "Navigation indisponible",
+                wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+        from ..core import verapdf as _vera
+        from ..core.structure import trouver_noeud_par_objgen
+
+        ctx = self._contextes_courants[idx]
+        og = _vera.objgen_depuis_contexte(ctx)
+        rapport = self._get_rapport_structure()
+        if og is None:
+            wx.MessageBox(
+                "Cette localisation ne référence pas un élément de structure "
+                "éditable (par exemple un problème de métadonnées globales). "
+                "Il n'y a pas d'élément précis vers lequel se rendre.",
+                "Pas d'élément ciblé", wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+        if rapport is None:
+            wx.MessageBox(
+                "Aucune structure n'est chargée. Ouvrez un PDF et analysez-le "
+                "d'abord (l'onglet Structure doit être rempli).",
+                "Structure non chargée", wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+        noeud = trouver_noeud_par_objgen(rapport.racine, og)
+        if noeud is None:
+            wx.MessageBox(
+                f"L'élément (objet {og[0]}) signalé par veraPDF n'a pas été "
+                "retrouvé dans l'arbre affiché.\n\nCela arrive si le document "
+                "a changé depuis la dernière validation, ou si le fichier "
+                "validé n'est pas exactement celui qui est ouvert. "
+                "Enregistrez, puis relancez la validation.",
+                "Élément introuvable", wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+        announce(f"Aller à l'élément {noeud.role}")
+        self._on_aller_au_noeud(noeud)
+
+    def _afficher_rapport(self, rap, chemin=None):
+        self.liste.DeleteAllItems()
+        self.detail.SetValue("")
+        if hasattr(self, "liste_loc"):
+            self.liste_loc.Clear()
+        # Toujours mémoriser le diagnostic, même en cas de succès.
+        self._dernier_diagnostic = getattr(rap, "diagnostic", "") or ""
+        # Mémoriser le rapport complet : il est réutilisé lors de
+        # l'export du rapport d'audit.
+        self._dernier_rapport = rap if not rap.erreur else None
+        # Info de traçabilité : quel fichier, à quelle heure (pour que
+        # l'utilisateur sache que c'est bien une validation fraîche du bon
+        # fichier, et non un ancien affichage).
+        import os as _os, time as _time
+        heure = _time.strftime("%H:%M:%S")
+        nom = _os.path.basename(chemin) if chemin else "?"
+        self._info_validation = f"Validé : {nom} à {heure}"
+
+        if rap.erreur:
+            self.verdict.SetLabel("Validation impossible")
+            self.synthese.SetLabel(rap.erreur)
+            announce("La validation n'a pas pu aboutir.")
+            return
+
+        if rap.conforme:
+            self.verdict.SetLabel("CONFORME PDF/UA")
+            self.verdict.SetForegroundColour(wx.Colour(0, 130, 0))
+            self.synthese.SetLabel(
+                f"Le document est conforme à la norme {rap.profil}. "
+                f"{rap.regles_passees} règles vérifiées, aucune en échec. "
+                f"(veraPDF {rap.version_verapdf}) — "
+                f"{getattr(self, '_info_validation', '')}"
+            )
+            announce("Document conforme PDF/UA selon veraPDF.")
+        else:
+            self.verdict.SetLabel("NON CONFORME PDF/UA")
+            self.verdict.SetForegroundColour(wx.Colour(180, 0, 0))
+            self.synthese.SetLabel(
+                f"{rap.regles_echouees} règle(s) non respectée(s), "
+                f"{rap.checks_echoues} échec(s) au total. "
+                f"{rap.regles_passees} règles passées. "
+                f"(veraPDF {rap.version_verapdf}) — "
+                f"{getattr(self, '_info_validation', '')}"
+            )
+            for i, r in enumerate(rap.regles):
+                ref = f"{r.specification} §{r.clause}"
+                self.liste.InsertItem(i, ref)
+                self.liste.SetItem(i, 1, r.description)
+                self.liste.SetItem(i, 2, str(r.nb_echecs))
+                self.liste.SetItemTextColour(i, wx.Colour(180, 0, 0))
+            self._regles_affichees = list(rap.regles)
+            announce(f"Document non conforme. "
+                     f"{rap.regles_echouees} règle non respectée.")
+
+    def focus_bouton(self):
+        self.btn_valider.SetFocus()

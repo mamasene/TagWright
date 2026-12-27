@@ -1,0 +1,23 @@
+# Environnements et caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/
+
+# Documents : aucun PDF privé dans le dépôt.
+# Les PDF de test redistribuables iront dans tests/corpus/.
+*.pdf
+!tests/corpus/**/*.pdf
+*.pdf.bak
+*.tagwright.json
+
+# Archives et système
+*.zip
+.DS_Store
+Thumbs.db

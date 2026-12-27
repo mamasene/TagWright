@@ -1,0 +1,198 @@
+"""
+Panneau des propriétés du nœud sélectionné — ÉDITABLE (Phase 4).
+
+Permet de modifier l'élément sélectionné dans l'arbre :
+  - son rôle (liste déroulante)
+  - son texte alternatif (champ de saisie)
+  - le marquer comme artefact (bouton)
+puis d'appliquer les changements (bouton « Appliquer », ou Entrée dans un
+champ). Les modifications se font en mémoire ; il faut ensuite enregistrer
+le PDF.
+
+Tout est labellisé et utilisable au clavier pour NVDA.
+"""
+
+import wx
+from .a11y import set_accessible_name, announce
+from ..core import edition
+
+
+class PropertiesPanel(wx.Panel):
+
+    def __init__(self, parent, on_modifie=None, on_applique=None,
+                 on_validation=None):
+        super().__init__(parent)
+        self._noeud = None
+        self._on_modifie = on_modifie      # prévenir "document modifié"
+        self._on_applique = on_applique    # rafraîchir arbre + audit
+        self._on_validation = on_validation  # quand la case validé change
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+
+        titre = wx.StaticText(self, label="Propriétés de l'élément")
+        f = titre.GetFont(); f.MakeBold(); titre.SetFont(f)
+        sizer.Add(titre, 0, wx.ALL, 6)
+
+        grille = wx.FlexGridSizer(cols=2, vgap=8, hgap=8)
+        grille.AddGrowableCol(1, 1)
+
+        # Rôle (éditable via liste déroulante)
+        lbl_role = wx.StaticText(self, label="&Rôle :")
+        self.choix_role = wx.Choice(self, choices=edition.ROLES_AUTORISES)
+        set_accessible_name(self.choix_role, "Rôle de l'élément")
+        grille.Add(lbl_role, 0, wx.ALIGN_CENTER_VERTICAL)
+        grille.Add(self.choix_role, 0, wx.EXPAND)
+
+        # Libellé (lecture seule, pour situer)
+        lbl_texte = wx.StaticText(self, label="Libellé :")
+        self.val_texte = wx.TextCtrl(self, style=wx.TE_READONLY | wx.TE_MULTILINE)
+        set_accessible_name(self.val_texte, "Libellé de l'élément (lecture seule)")
+        grille.Add(lbl_texte, 0, wx.ALIGN_TOP)
+        grille.Add(self.val_texte, 1, wx.EXPAND)
+
+        # Texte alternatif (éditable)
+        lbl_alt = wx.StaticText(self, label="Texte &alternatif :")
+        self.champ_alt = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_PROCESS_ENTER)
+        set_accessible_name(
+            self.champ_alt,
+            "Texte alternatif de l'élément. Décrivez l'image en quelques mots."
+        )
+        self.champ_alt.Bind(wx.EVT_TEXT, self._signaler_modif)
+        grille.Add(lbl_alt, 0, wx.ALIGN_TOP)
+        grille.Add(self.champ_alt, 1, wx.EXPAND)
+
+        sizer.Add(grille, 0, wx.EXPAND | wx.ALL, 6)
+
+        # Boutons d'action
+        boutons = wx.BoxSizer(wx.HORIZONTAL)
+        self.btn_appliquer = wx.Button(self, label="A&ppliquer les modifications")
+        self.btn_appliquer.Bind(wx.EVT_BUTTON, self._on_appliquer)
+        boutons.Add(self.btn_appliquer, 0, wx.RIGHT, 6)
+
+        self.btn_artefact = wx.Button(self, label="Marquer comme &décoratif (artefact)")
+        self.btn_artefact.Bind(wx.EVT_BUTTON, self._on_artefact)
+        boutons.Add(self.btn_artefact, 0)
+        sizer.Add(boutons, 0, wx.ALL, 6)
+
+        # Case « validé par l'auditeur » : sort le point de la liste à vérifier.
+        self.case_valide = wx.CheckBox(
+            self,
+            label="&Validé par l'auditeur",
+        )
+        set_accessible_name(
+            self.case_valide,
+            "Validé par l'auditeur. Cochez pour marquer ce point comme "
+            "vérifié ; il sortira de la liste des points à vérifier."
+        )
+        self.case_valide.Bind(wx.EVT_CHECKBOX, self._on_valide)
+        sizer.Add(self.case_valide, 0, wx.ALL, 6)
+
+        # Problèmes
+        lbl_pb = wx.StaticText(self, label="Problèmes détectés :")
+        sizer.Add(lbl_pb, 0, wx.LEFT | wx.TOP, 6)
+        self.val_problemes = wx.TextCtrl(self, style=wx.TE_READONLY | wx.TE_MULTILINE)
+        set_accessible_name(self.val_problemes, "Problèmes détectés sur cet élément")
+        sizer.Add(self.val_problemes, 1, wx.EXPAND | wx.ALL, 6)
+
+        self.SetSizer(sizer)
+        self._charge_en_cours = False
+        self.afficher(None)
+
+    # ----------------------------------------------------------- affichage
+    def afficher(self, noeud, est_valide=False):
+        self._noeud = noeud
+        self._charge_en_cours = True
+        editable = noeud is not None and getattr(noeud, "_obj", None) is not None
+
+        if noeud is None:
+            self.choix_role.SetSelection(wx.NOT_FOUND)
+            self.val_texte.SetValue("")
+            self.champ_alt.SetValue("")
+            self.val_problemes.SetValue("")
+            self.case_valide.SetValue(False)
+        else:
+            idx = self.choix_role.FindString(noeud.role)
+            self.choix_role.SetSelection(idx if idx != wx.NOT_FOUND else wx.NOT_FOUND)
+            self.val_texte.SetValue(noeud.texte or "")
+            self.champ_alt.SetValue(noeud.alt or "")
+            pbs = getattr(noeud, "problemes", [])
+            self.val_problemes.SetValue(
+                "\n".join(f"• {p}" for p in pbs) if pbs else "(aucun)"
+            )
+            self.case_valide.SetValue(bool(est_valide))
+
+        # La case « validé » n'a de sens que pour un élément qui porte un
+        # point à vérifier (titre, lien, tableau). On la masque sinon : décrire
+        # une image la règle directement, sans validation.
+        a_point_a_verifier = (
+            noeud is not None and bool(getattr(noeud, "problemes", []))
+        )
+        # On l'affiche aussi si l'élément est déjà validé, pour pouvoir
+        # décocher (sinon on ne pourrait plus annuler une validation).
+        montrer_case = a_point_a_verifier or bool(est_valide)
+        self.case_valide.Show(montrer_case)
+        self.Layout()
+
+        for c in (self.choix_role, self.champ_alt,
+                  self.btn_appliquer, self.btn_artefact):
+            c.Enable(editable)
+        self.case_valide.Enable(editable and montrer_case)
+        self._charge_en_cours = False
+
+    def _on_valide(self, event):
+        if self._noeud is not None and self._on_validation:
+            # Lire l'état depuis l'événement (plus fiable que GetValue selon
+            # le moment où wx met à jour le contrôle, surtout au clavier).
+            valide = event.IsChecked()
+            self._on_validation(self._noeud, valide)
+
+    # ------------------------------------------------------------ actions
+    def _on_appliquer(self, event):
+        if self._noeud is None:
+            return
+        try:
+            role = self.choix_role.GetStringSelection()
+            if role and role != self._noeud.role:
+                edition.changer_role(self._noeud, role)
+            edition.definir_alt(self._noeud, self.champ_alt.GetValue())
+        except edition.EditionError as e:
+            wx.MessageBox(str(e), "Édition impossible", wx.OK | wx.ICON_ERROR)
+            return
+        # Synchroniser aussi l'état « validé » avec la case, pour que cocher la
+        # case puis Appliquer donne un résultat cohérent (un seul flux).
+        if self._on_validation:
+            self._on_validation(self._noeud, self.case_valide.GetValue(),
+                                rafraichir=False)
+        announce(f"Modifications appliquées à l'élément {self._noeud.role}")
+        if self._on_applique:
+            self._on_applique(self._noeud)
+
+    def _on_artefact(self, event):
+        if self._noeud is None:
+            return
+        rep = wx.MessageBox(
+            "Marquer cet élément comme décoratif (artefact) ?\n\n"
+            "Il sera ignoré par les lecteurs d'écran et n'aura plus besoin "
+            "de texte alternatif. À réserver aux images purement décoratives.",
+            "Confirmer", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
+        )
+        if rep != wx.YES:
+            return
+        try:
+            edition.marquer_artefact(self._noeud)
+        except edition.EditionError as e:
+            wx.MessageBox(str(e), "Édition impossible", wx.OK | wx.ICON_ERROR)
+            return
+        announce("Élément marqué comme décoratif")
+        if self._on_applique:
+            self._on_applique(self._noeud)
+
+    def _signaler_modif(self, event):
+        if not self._charge_en_cours and self._on_modifie:
+            self._on_modifie()
+        event.Skip()
+
+    def focus_alt(self):
+        """Place le focus sur le champ texte alternatif (pour l'édition rapide)."""
+        if self.champ_alt.IsEnabled():
+            self.champ_alt.SetFocus()
