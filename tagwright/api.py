@@ -79,7 +79,12 @@ def _auditer(doc, rap=None) -> Audit:
     except Exception:
         # Les règles qui lisent les pages seront « non testées ».
         analyse, textes = None, {}
-    rapport = lire_structure(doc._pdf, doc.validations, textes, analyse, rap)
+    try:
+        contrastes = doc.contrastes() if analyse else None
+    except Exception:
+        contrastes = None
+    rapport = lire_structure(doc._pdf, doc.validations, textes, analyse, rap,
+                             contrastes)
     return Audit(rapport_audit.rassembler_donnees(
         doc, rapport, rap, doc.validations), erreur)
 

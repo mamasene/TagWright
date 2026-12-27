@@ -237,8 +237,10 @@ def _plan(d: dict):
         "veraPDF, s'il a été lancé, contrôle les exigences techniques de "
         "PDF/UA-1.",
         "La pertinence des textes alternatifs, l'ordre de lecture, la "
-        "structure des titres et les contrastes relèvent de l'auditeur.",
-        "TagWright ne mesure pas les contrastes.",
+        "structure des titres et la langue des passages relèvent de "
+        "l'auditeur.",
+        "Les contrastes sont mesurés sur le texte des pages, au niveau AA. "
+        "Le texte des images et des champs de formulaire ne l'est pas.",
     ])
     source = grille.referentiel()
     yield ("texte", f"Les intitulés des critères viennent du RAPDF 1.1, "

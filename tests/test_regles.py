@@ -9,7 +9,8 @@ import pikepdf
 import pytest
 from pikepdf import Array, Dictionary, Name, String
 
-from tagwright.core import contenu, grille, rapport_audit, regles, verapdf
+from tagwright.core import (
+    contenu, contraste, grille, rapport_audit, regles, verapdf)
 from tagwright.core.document import Document
 from tagwright.core.structure import lire_structure
 from tagwright.core.validations import Validations, chemin_compagnon
@@ -84,8 +85,11 @@ class Fabrique:
     def rapport(self, **options):
         textes = {k: v.texte for k, v in contenu.contenus_marques(
             contenu.analyser(self.pdf)[0]).items()}
-        return lire_structure(self.pdf, textes=textes,
-                              analyse=contenu.analyser(self.pdf), **options)
+        analyse = contenu.analyser(self.pdf)
+        return lire_structure(
+            self.pdf, textes=textes, analyse=analyse,
+            contrastes=contraste.mesurer(contenu.octets(self.pdf),
+                                         analyse[0]), **options)
 
 
 @pytest.fixture
@@ -147,6 +151,10 @@ DEFAUTS = [
     ("CON-01", C, lambda f: f.titre.__setattr__("K", Array())),
     ("CON-01", C, lambda f: f.flux(b"BT /F1 12 Tf 9 9 Td (Oubli) Tj ET")),
     ("CON-02", D, _page_numerisee),
+    ("CTR-01", C, lambda f: f.flux(
+        b"/H1 <</MCID 0>> BDC 0.8 g BT /F1 20 Tf 50 750 Td (Titre) Tj ET EMC "
+        b"/P <</MCID 1>> BDC 0 g BT /F1 12 Tf 50 700 Td (Le guide) Tj ET "
+        b"EMC")),
     ("STR-01", C, lambda f: f.titre.__setattr__("S", Name.Titre)),
     ("STR-01", C, lambda f: f.pdf.Root.StructTreeRoot.RoleMap.__setattr__(
         "Boucle", Name.Boucle)),

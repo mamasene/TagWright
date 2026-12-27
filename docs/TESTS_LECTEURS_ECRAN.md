@@ -23,6 +23,8 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 | 14 | Tab depuis l'arbre jusqu'à « Emplacement et apparence » | La page, la position, la taille et la couleur |
 | 15 | F9, « Valider » | Le début de la validation, puis le verdict, sans rien toucher |
 | 16 | F9, « Valider », puis Espace aussitôt | « Validation annulée » |
+| 17 | Menu Outils, « Contrastes des couleurs », puis flèches | Le verdict, le contraste, les deux couleurs et la page |
+| 18 | Dans cette boîte, « Proposer un texte plus contrasté » | La couleur trouvée et son contraste |
 
 À vérifier aussi, sans lecteur d'écran :
 

@@ -75,7 +75,7 @@ Ce chiffre demande une lecture prudente :
   4. textes alternatifs suspects (nom de fichier, « image ») ;
   5. ordre de lecture et langue des passages — **à faire** : aujourd'hui, critères jugés à la main ;
   6. polices sans correspondance Unicode, document scanné sans texte ;
-  7. contrastes — **à faire** —, signets, paramètres de sécurité qui bloquent les lecteurs d'écran.
+  7. contrastes du texte, signets, paramètres de sécurité qui bloquent les lecteurs d'écran.
 - [x] Intégrer RAPDF 1.1 comme grille d'audit en français, avec correspondances WCAG 2.2, EN 301 549 et Matterhorn. Citer la source, comme l'exige CC-BY.
 - [x] Refaire les validations : empreinte du document, identité de l'auditeur, date, commentaire, historique (M12).
 - [x] Refondre le rapport : synthèse, taux par critère, preuves, page, priorité, correction conseillée. Formats HTML, CSV et JSON.
@@ -83,9 +83,9 @@ Ce chiffre demande une lecture prudente :
 
 **Sortie :** sur un jeu de PDF annotés à la main, chaque règle automatique a un taux de faux positifs mesuré et publié ; l'audit ne donne plus jamais « 0 problème » lorsque veraPDF en trouve.
 
-**Fait le 27 décembre 2026, sauf deux contrôles.** 36 règles automatiques, comparées à veraPDF sur 296 PDF de test et 29 documents proches du réel ; résultats dans [REGLES.md](REGLES.md).
+**Fait le 27 décembre 2026, sauf un contrôle.** 37 règles automatiques, comparées à veraPDF sur 296 PDF de test et 29 documents proches du réel ; résultats dans [REGLES.md](REGLES.md).
 
-**Reste ouvert :** mesurer les contrastes ; aider à juger l'ordre de lecture et la langue des passages ; annoter à la main de vrais documents, pour mesurer aussi les règles « à vérifier », que veraPDF ne peut pas arbitrer.
+**Reste ouvert :** mesurer aussi le contraste du texte des images, des champs et des éléments graphiques ; aider à juger l'ordre de lecture et la langue des passages ; annoter à la main de vrais documents, pour mesurer aussi les règles « à vérifier », que veraPDF ne peut pas arbitrer.
 
 ## Étape 3. Corriger vite et au clavier (version 0.4)
 
@@ -121,6 +121,16 @@ Ce chiffre demande une lecture prudente :
 - [ ] Journal local consultable, sans contenu de document ni télémétrie.
 
 **Sortie :** une personne non développeuse installe TagWright et veraPDF et obtient un premier rapport sans terminal.
+
+## Refonte de l'interface
+
+L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERFACE.md](INTERFACE.md). À faire avant l'installateur et la traduction : ils porteraient sinon sur des écrans qui vont changer.
+
+- [ ] Corriger un problème sur place, puis passer au suivant.
+- [ ] Remplacer les onglets par une liste de vues ; accueil et documents récents.
+- [ ] Juger les critères un par un ; une seule boîte pour livrer.
+- [ ] Nouvel aspect, avec prise en charge du contraste élevé.
+- [ ] Ranger les menus, puis faire essayer par trois auditeurs.
 
 ## Étape 5. Version 1.0 et vie du projet
 

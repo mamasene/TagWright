@@ -11,9 +11,14 @@ enregistré, avec un autre logiciel de rendu (PDFium, celui de Chrome).
 """
 
 import hashlib
+import threading
 from dataclasses import dataclass
 
 from .contenu import lire_affichages
+
+
+# PDFium ne supporte qu'un appel à la fois, dans tout le programme.
+PDFIUM = threading.RLock()
 
 
 class ControleImpossible(Exception):
@@ -40,6 +45,11 @@ class EmpreintePage:
 
 def empreintes(donnees: bytes, echelle: float = 1.0) -> list:
     """Empreinte de chaque page d'un document enregistré."""
+    with PDFIUM:
+        return _empreintes(donnees, echelle)
+
+
+def _empreintes(donnees, echelle):
     try:
         import pypdfium2
     except ImportError as e:

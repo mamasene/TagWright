@@ -26,7 +26,7 @@ from typing import Optional
 import pikepdf
 from pikepdf import Name
 
-from . import contenu, metadata, rolemap, tableaux
+from . import contenu, contraste, metadata, rolemap, tableaux
 
 CONFORME = "conforme"
 NON_CONFORME = "non conforme"
@@ -110,13 +110,14 @@ class Contexte:
     racine: object = None              # NoeudStructure, ou None si non balisé
     pages: Optional[list] = None       # None : contenu des pages non lu
     refus: list = field(default_factory=list)
+    contrastes: object = None          # contraste.Contrastes, ou None
 
     def __post_init__(self):
         self.index_pages = contenu.index_des_pages(self.pdf)
         self.noeuds = []
         self.types = Counter()
         self.references = {}           # {objgen d'annotation: nœud qui la cite}
-        self.mcids = set()             # contenus reliés à l'arbre
+        self.mcids = {}                # contenus reliés à l'arbre
         self._ancetres = {}
         if self.racine is not None:
             for n in self.racine.enfants:
@@ -137,14 +138,14 @@ class Contexte:
                 page = self.index_pages.get(obj.Pg.objgen, page)
             for k in contenu.enfants_structure(obj):
                 if isinstance(k, int):
-                    self.mcids.add((page, k))
+                    self.mcids[(page, k)] = noeud
                 elif not isinstance(k, pikepdf.Dictionary):
                     continue
                 elif "/MCID" in k and "/Stm" not in k:
                     autre = k.get("/Pg")
-                    self.mcids.add((page if autre is None else
-                                    self.index_pages.get(autre.objgen),
-                                    int(k.MCID)))
+                    p = page if autre is None \
+                        else self.index_pages.get(autre.objgen)
+                    self.mcids[(p, int(k.MCID))] = noeud
                 elif isinstance(k.get("/Obj"), pikepdf.Dictionary):
                     self.references[k.Obj.objgen] = noeud
         noeud.page = page
@@ -460,6 +461,58 @@ def _page_numerisee(c):
                 "a aucun texte. C'est probablement une page numérisée.",
                 page=page.index, certain=False)
     c.controler_refus()
+
+
+@regle("CTR-01", "Le texte est assez contrasté", wcag=("1.4.3",),
+       correction="Changer la couleur du texte ou du fond dans le document "
+                  "d'origine, puis produire de nouveau le PDF. Le menu "
+                  "Outils, « Contrastes des couleurs », propose une couleur. "
+                  "Un logo fait de texte échappe à cette exigence : le "
+                  "baliser en Figure.")
+def _contraste(c):
+    mesure = c.contrastes
+    if mesure is None:
+        raise NonTeste("les contrastes n'ont pas été mesurés")
+    lisibles = [m for m in mesure.mesures if m.lisible]
+    faibles = [m for m in lisibles if not m.suffisant]
+    if faibles:
+        # Les couleurs ne changent pas, le balisage oui : on cherche où
+        # chaque texte se trouve maintenant.
+        reperes = {contraste.cle(p.index, x): e for p in c.pages_lues()
+                   for e in p.elements if e.affichage is not None
+                   for x in e.affichage.caracteres}
+        surs, douteux = [], []
+        for m in faibles:
+            e = reperes.get(m.origine)
+            noeud = c.mcids.get((m.page, e.mcid)) if e is not None else None
+            m.noeud = noeud
+            certain = (m.uni and e is not None and not e.artefact
+                       and not c.dans(noeud, "Figure"))
+            (surs if certain else douteux).append(m)
+        for groupe, certain in ((surs, True), (douteux, False)):
+            for paire in contraste.paires(groupe):
+                yield _constat_contraste(paire, certain)
+    if mesure.echecs:
+        raise NonTeste("page(s) non mesurée(s) : " + ", ".join(
+            str(p + 1) for p in sorted(mesure.echecs)[:10]))
+    if not lisibles:
+        raise NonApplicable("aucun texte visible à mesurer")
+
+
+def _constat_contraste(paire, certain):
+    m = paire.pire
+    nb = len(paire.mesures)
+    reserve = "" if certain else (
+        " Le fond varie : à vérifier à l'œil." if not m.uni else
+        " Texte décoratif ou dans une image : à vérifier.")
+    return Constat(
+        f"Contraste de {contraste.en_francais(m.contraste)}, il faut "
+        f"{m.seuil:g}".replace(".", ",") + " : texte "
+        f"{contraste.en_hexa(m.couleur)} sur fond "
+        f"{contraste.en_hexa(m.fond)}, {paire.style}, {nb} passage(s), "
+        f"{paire.ou}.{reserve}",
+        noeud=m.noeud, page=m.page, texte=m.texte, certain=certain,
+        court="Contraste insuffisant")
 
 
 @regle("CON-03", "Le texte affiché correspond à de vrais caractères",

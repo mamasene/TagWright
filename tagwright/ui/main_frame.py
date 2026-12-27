@@ -47,6 +47,7 @@ ID_PARCOURS = wx.NewIdRef()
 ID_LIENS = wx.NewIdRef()
 ID_LISTES = wx.NewIdRef()
 ID_SIGNETS = wx.NewIdRef()
+ID_CONTRASTES = wx.NewIdRef()
 
 
 class MainFrame(wx.Frame):
@@ -117,6 +118,7 @@ class MainFrame(wx.Frame):
         menu_outils.Append(ID_PARCOURS, "&Parcours guidé…\tF4")
         menu_outils.Append(ID_ANALYSER,
                           "&Analyser l'accessibilité\tCtrl+R")
+        menu_outils.Append(ID_CONTRASTES, "&Contrastes des couleurs…")
         menu_outils.Append(ID_FIGURE_SUIVANTE,
                           "&Figure suivante sans texte alternatif\tCtrl+G")
         menu_outils.Append(ID_FOCUS_ALT,
@@ -132,8 +134,8 @@ class MainFrame(wx.Frame):
                           "Corriger les &tableaux…")
         menu_outils.Append(ID_DETECTER_TABLEAUX,
                           "Créer les tableaux &non balisés…")
-        menu_outils.Append(ID_LISTES, "Créer les &listes et sommaires…")
-        menu_outils.Append(ID_LIENS, "Liens et &champs de formulaire…")
+        menu_outils.Append(ID_LISTES, "Créer les listes et so&mmaires…")
+        menu_outils.Append(ID_LIENS, "&Liens et champs de formulaire…")
         menu_outils.Append(ID_SIGNETS, "Créer les &signets…")
         barre.Append(menu_outils, "&Outils")
 
@@ -189,7 +191,8 @@ class MainFrame(wx.Frame):
                 (ID_PARCOURS, self.corrections.parcours),
                 (ID_LISTES, self.corrections.detecter_listes),
                 (ID_LIENS, self.corrections.liens),
-                (ID_SIGNETS, self.corrections.signets)):
+                (ID_SIGNETS, self.corrections.signets),
+                (ID_CONTRASTES, self.corrections.contrastes)):
             self.Bind(wx.EVT_MENU, lambda _e, a=action: a(), id=identifiant)
 
     def _menu_structure(self, raccourcis=True):
@@ -411,9 +414,15 @@ class MainFrame(wx.Frame):
             # L'arbre reste utilisable, sans le texte. Les règles qui lisent
             # les pages s'afficheront « non testées ».
             analyse, textes = None, {}
+        try:
+            contrastes = executer_avec_attente(
+                self, "Mesure des contrastes…", self.doc.contrastes) \
+                if analyse else None
+        except Exception:
+            contrastes = None
         self._rapport = lire_structure(
             self.doc._pdf, self.doc.validations, textes, analyse,
-            self._verdict_actuel())
+            self._verdict_actuel(), contrastes)
         self.tree_panel.charger_rapport(self._rapport)
         self.apercu.ouvrir(self.doc.chemin)
         self._charger_audit()

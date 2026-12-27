@@ -10,11 +10,12 @@ documents.
 > contrôle protège l'apparence du document ; il ne dit pas si les titres et les
 > paragraphes proposés sont justes. Relisez toujours l'arbre obtenu.
 
-**Ce que l'audit couvre.** TagWright applique 36 contrôles automatiques et
+**Ce que l'audit couvre.** TagWright applique 37 contrôles automatiques et
 présente les 46 critères du référentiel RAPDF 1.1, dont la plupart demandent
-votre jugement. Il dit toujours ce qui n'a pas été contrôlé. Il ne mesure pas les
-contrastes et ne juge pas l'ordre de lecture : il vous le montre (F7). La liste des règles et leur
-fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
+votre jugement. Il dit toujours ce qui n'a pas été contrôlé. Il mesure
+le contraste du texte des pages, pas celui du texte des images ni des champs. Il
+ne juge pas l'ordre de lecture : il vous le montre (F7). La liste des règles et
+leur fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 
 ---
 
@@ -25,6 +26,11 @@ structure réelle, puis remplit cinq onglets.
 
 **Par où commencer : F4.** Le parcours guidé liste les étapes, de l'ouverture à la
 validation, dit où en est chacune et ouvre celle que vous choisissez.
+
+**Contrastes des couleurs** (menu Outils) : chaque association de texte et de fond
+du document, de la moins à la plus contrastée, avec les textes concernés. On peut
+y essayer deux couleurs et demander une couleur plus contrastée, même sans
+document ouvert.
 
 **Onglet Métadonnées** (Phase 1) — éditer et enregistrer :
 titre, langue (`/Lang` sur le catalogue racine), auteur, sujet, mots-clés,

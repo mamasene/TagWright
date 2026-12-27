@@ -88,6 +88,7 @@ class RapportStructure:
     resultats: list = field(default_factory=list)
     # Ce qui permet de recalculer sans relire les pages.
     analyse: object = None            # (pages, refus) de contenu.analyser
+    contrastes: object = None         # contraste.Contrastes
     verdict: object = None            # RapportVeraPDF à jour, ou None
     # Ce que contient le document, pour savoir quels critères s'appliquent.
     presence: dict = field(default_factory=dict)
@@ -143,14 +144,17 @@ def lire_arbre(pdf: pikepdf.Pdf, textes=None) -> Optional[NoeudStructure]:
 
 
 def lire_structure(pdf: pikepdf.Pdf, validations=None, textes=None,
-                   analyse=None, verdict=None) -> RapportStructure:
+                   analyse=None, verdict=None,
+                   contrastes=None) -> RapportStructure:
     """
     Lit l'arbre et fait l'audit. textes, {(page, mcid): texte}, sert à nommer
     chaque élément par ce qu'il affiche. analyse, le résultat de
     contenu.analyser, permet de contrôler le contenu des pages : sans lui, ces
-    règles sont « non testées ».
+    règles sont « non testées ». De même pour contrastes, le résultat de
+    contraste.mesurer.
     """
-    rapport = RapportStructure(analyse=analyse, verdict=verdict)
+    rapport = RapportStructure(analyse=analyse, verdict=verdict,
+                               contrastes=contrastes)
     rapport.racine = lire_arbre(pdf, textes)
     rapport.est_balise = rapport.racine is not None
     _auditer(rapport, pdf, validations)
@@ -257,7 +261,8 @@ def _inventorier(noeud, compteur):
 def _auditer(rapport, pdf, validations=None):
     """Applique toutes les règles et remplit le rapport et les nœuds."""
     pages, refus = rapport.analyse or (None, [])
-    contexte = regles.Contexte(pdf, rapport.racine, pages, refus)
+    contexte = regles.Contexte(pdf, rapport.racine, pages, refus,
+                               rapport.contrastes)
     rapport.resultats = regles.evaluer(contexte)
     rapport.presence = _presence(contexte)
     rapport.problemes = []

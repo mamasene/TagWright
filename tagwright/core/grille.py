@@ -63,6 +63,7 @@ _LIENS = {
         "9.1", "9.3", "9.4", "9.5", "9.6")},
     "1.2": (("IMG-01",), "visuels", False),
     "9.2": (("IMG-03",), "visuels", False),
+    "2.2": (("CTR-01",), None, False),
     "3.3": (("TAB-01", "TAB-02", "TAB-03"), None, False),
     "4.1": ((), "liens", False),
     "4.2": (("LIE-01",), "liens", False),
@@ -79,7 +80,8 @@ _LIENS = {
 }
 
 _CONSEILS = {
-    "2.2": "TagWright ne mesure pas les contrastes.",
+    "2.2": "TagWright mesure le texte des pages. Restent à regarder : le "
+           "texte dans les images et dans les champs.",
     "6.1": "Parcourir l'arbre dans l'onglet Structure : son ordre est celui "
            "de la lecture.",
 }

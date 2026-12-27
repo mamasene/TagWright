@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import pikepdf
 
-from . import contenu, garde_fou
+from . import contenu, contraste, garde_fou
 from . import metadata as meta_mod
 from .structure import lire_arbre
 from .validations import Validations
@@ -42,6 +42,7 @@ class Document:
     def __init__(self):
         self._pdf = None
         self._chemin = None
+        self._contrastes = None
         self._deja_sauvegardes = set()
         self._reinitialiser_historique()
         self.validations = Validations()
@@ -111,6 +112,17 @@ class Document:
         if self._analyse is None:
             self._analyse = contenu.analyser(self._pdf)
         return self._analyse
+
+    def contrastes(self) -> contraste.Contrastes:
+        """
+        contraste.mesurer(), gardé jusqu'à la fermeture : TagWright ne change
+        jamais l'apparence des pages.
+        """
+        pages = self.analyse()[0]
+        if self._contrastes is None:
+            self._contrastes = contraste.mesurer(
+                contenu.octets(self._pdf), pages)
+        return self._contrastes
 
     def textes(self) -> dict:
         """{(page, mcid): texte}"""
@@ -364,6 +376,7 @@ class Document:
                 pass
         self._pdf = None
         self._chemin = None
+        self._contrastes = None
         self._deja_sauvegardes = set()
         self._reinitialiser_historique()
 

@@ -3,6 +3,7 @@ import threading
 import time
 from collections import Counter
 
+import pikepdf
 import pytest
 
 wx = pytest.importorskip("wx")
@@ -349,3 +350,52 @@ def test_lettres_distinctes_dans_les_autres_boites(ouvrir):
     with ParcoursDialog(f, parcours.etapes(
             f.doc._pdf, f._rapport, f.doc.analyse())) as dlg:
         _verifier_lettres(dlg)
+
+
+# ------------------------------------------------------------- contrastes
+
+def test_contrastes(ouvrir, monkeypatch):
+    from tagwright.ui.contrastes_dialog import ContrastesDialog
+    f = ouvrir(TEXTE + b"0.7 g " + ligne(50, 500, "Texte trop clair"))
+    dits = []
+    monkeypatch.setattr("tagwright.ui.contrastes_dialog.announce",
+                        dits.append)
+
+    def agir(dlg):
+        assert dlg.liste.GetItemCount() == 3
+        assert dlg.liste.GetItemText(0) == "Insuffisant"
+        assert dlg.texte.GetValue() in ("#B2B2B2", "#B3B3B3")
+        assert "Texte trop clair" in dlg.exemples.GetValue()
+        assert "INSUFFISANT" in dlg.resultat.GetValue()
+        dlg._sur_proposer(None)
+        assert "Texte courant : suffisant" in dlg.resultat.GetValue()
+        assert dits and "pour 1" in dits[0]
+        dlg.fond.SetValue("bleu")
+        assert "hexadécimaux" in dlg.resultat.GetValue()
+        assert not dlg.proposer.IsEnabled()
+        dlg.choisie = dlg._paires[0].pire
+    _repondre(monkeypatch, ContrastesDialog, wx.ID_OK, agir)
+    f.corrections.contrastes()
+    _laisser_faire()
+    assert f.props_panel._noeud.texte == "Texte trop clair"
+
+
+def test_contrastes_sans_document(fenetre, monkeypatch):  # noqa: F811
+    from tagwright.ui.contrastes_dialog import ContrastesDialog
+    vus = []
+    _repondre(monkeypatch, ContrastesDialog, wx.ID_CANCEL, lambda dlg:
+              vus.append((dlg.liste, dlg.resultat.GetValue())))
+    fenetre.corrections.contrastes()
+    assert vus[0][0] is None and "21,00 pour 1" in vus[0][1]
+
+
+def test_parcours_etape_titres(ouvrir):
+    """Avec une erreur de titre, l'étape va au titre fautif."""
+    f = ouvrir()
+    titre = _document(f).enfants[0]
+    titre._obj.S = pikepdf.Name.H4
+    f._analyser_et_charger()
+    assert any(p.regle.startswith("TIT") for p in f._rapport.problemes)
+    f.corrections._etape_titres()
+    _laisser_faire()
+    assert f.props_panel._noeud.role == "H4"

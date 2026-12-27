@@ -392,6 +392,33 @@ class Corrections:
         else:
             self.detecter_tableaux()
 
+    def contrastes(self):
+        """Les couleurs du document, ou l'évaluateur seul sans document."""
+        from .contrastes_dialog import ContrastesDialog
+        mesures = getattr(getattr(self.f._rapport, "contrastes", None),
+                          "mesures", None)
+        with ContrastesDialog(self.f, mesures) as dlg:
+            if dlg.ShowModal() != wx.ID_OK or dlg.choisie is None:
+                return
+            m = dlg.choisie
+        noeud = self._noeud_de(m)
+        if noeud is not None:
+            self.f._aller_au_noeud(noeud)
+        else:
+            announce(f"Ce texte, page {m.page + 1}, n'est pas dans l'arbre.")
+
+    def _noeud_de(self, mesure):
+        """L'élément de l'arbre qui contient aujourd'hui ce passage."""
+        from ..core import contraste, regles
+        contexte = regles.Contexte(self.doc._pdf, self.f._rapport.racine)
+        page = self.doc.analyse()[0][mesure.page]
+        for e in page.elements:
+            if e.affichage is not None and any(
+                    contraste.cle(page.index, c) == mesure.origine
+                    for c in e.affichage.caracteres):
+                return contexte.mcids.get((page.index, e.mcid))
+        return None
+
     def _etape_images(self):
         if balisage.est_balise(self.doc._pdf):
             self.f._qualifier_graphiques()
@@ -399,9 +426,9 @@ class Corrections:
 
     def _etape_titres(self):
         fautes = [p for p in self.f._rapport.problemes
-                  if p.regle.startswith("TIT") and p.noeud is not None]
+                  if p.regle.startswith("TIT") and p._noeud is not None]
         if fautes:
-            self.f._aller_au_noeud(fautes[0].noeud)
+            self.f._aller_au_noeud(fautes[0]._noeud)
         else:
             self.f._sur_focus_lecture(None)
 

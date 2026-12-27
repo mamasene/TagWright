@@ -8,7 +8,7 @@ de trancher. Un contrôle impossible est « non testé », jamais « conforme »
 
 ## Liste
 
-36 règles.
+37 règles.
 
 | Règle | Ce qui est contrôlé | Références | Tests veraPDF équivalents | Priorité |
 | --- | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ de trancher. Un contrôle impossible est « non testé », jamais « conforme »
 | DOC-09 | Un long document a des signets | WCAG 2.4.5 | aucun | mineur |
 | CON-01 | Tout contenu est balisé ou déclaré décoratif | WCAG 1.3.1 ; PDF/UA Matterhorn 01-005 | 7.1-3 | bloquant |
 | CON-02 | Aucune page n'est une simple image de texte | WCAG 1.1.1, 1.4.5 | aucun | bloquant |
+| CTR-01 | Le texte est assez contrasté | WCAG 1.4.3 | aucun | majeur |
 | CON-03 | Le texte affiché correspond à de vrais caractères | WCAG 1.3.1 ; PDF/UA Matterhorn 10-001 | 7.21.7-1, 7.21.7-2 | bloquant |
 | STR-01 | Les types d'éléments sont standard ou reliés à un standard | WCAG 1.3.1 ; PDF/UA Matterhorn 02-001, 02-003 | 7.1-5, 7.1-6 | majeur |
 | STR-02 | Les types standard ne sont pas détournés | PDF/UA Matterhorn 02-004 | 7.1-7 | majeur |
@@ -85,3 +86,23 @@ déclarée.
 - Les règles sans équivalent veraPDF (descriptions douteuses, liens vagues, pages
   numérisées…) n'ont pas d'arbitre : elles restent à mesurer sur des documents
   annotés à la main.
+
+## Comment les contrastes sont mesurés
+
+TagWright dessine chaque page deux fois, avec et sans son texte. Les points qui
+changent donnent la couleur du texte ; l'image sans texte donne le fond, juste
+derrière. Images, dégradés et transparence sont donc pris en compte. Un texte
+proche du seuil est mesuré de nouveau, agrandi.
+
+- Minimum : 4,5 pour 1 ; 3 pour 1 à partir de 18 points, ou de 14 en gras.
+- Erreur certaine : fond uni, texte ni décoratif ni placé dans une Figure.
+- À vérifier : fond varié (la zone la moins contrastée compte), texte décoratif
+  ou dans une Figure.
+- Non mesuré : texte des images, champs de formulaire, éléments graphiques
+  (WCAG 1.4.11). Une page que TagWright ne sait pas lire rend la règle « non
+  testée ».
+
+Essai sur les 2 689 PDF du corpus veraPDF : aucune panne, 24 documents en
+erreur, 4 à vérifier. veraPDF ne contrôle pas les contrastes : il n'y a donc pas
+de verdict extérieur auquel comparer. La justesse est vérifiée par des tests sur
+des couleurs connues, dont les deux gris qui encadrent le seuil.

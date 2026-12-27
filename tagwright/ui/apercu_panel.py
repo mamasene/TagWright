@@ -9,6 +9,8 @@ focus clavier.
 import pypdfium2
 import wx
 
+from ..core.garde_fou import PDFIUM
+
 
 class ApercuPanel(wx.Panel):
 
@@ -59,11 +61,17 @@ class ApercuPanel(wx.Panel):
         if not self._chemin or self._page is None:
             return
         zone = self.GetClientSize()
+        # Pendant une analyse, le moteur de rendu est pris : ne pas l'attendre,
+        # la fenêtre se figerait. L'aperçu est redessiné ensuite.
+        if not PDFIUM.acquire(blocking=False):
+            return
         try:
             _, echelle, bitmap = self._bitmap(zone.width - 8, zone.height - 8)
         except (pypdfium2.PdfiumError, OSError, ValueError):
             dc.DrawText("Aperçu impossible", 8, 8)
             return
+        finally:
+            PDFIUM.release()
         dc.DrawBitmap(bitmap, 4, 4)
         if self._boite:
             x0, y0, x1, y1 = (v * echelle for v in self._boite)
