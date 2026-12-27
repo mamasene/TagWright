@@ -32,6 +32,9 @@ version = { attr = "tagwright.__version__" }
 [tool.setuptools.packages.find]
 include = ["tagwright*"]
 
+[tool.setuptools.package-data]
+"tagwright.core" = ["referentiels/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

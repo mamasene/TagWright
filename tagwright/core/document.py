@@ -17,7 +17,7 @@ import pikepdf
 
 from . import contenu, garde_fou
 from . import metadata as meta_mod
-from .structure import lire_structure
+from .structure import lire_arbre
 from .validations import Validations
 
 # Mémoire réservée aux états qu'on peut annuler.
@@ -32,7 +32,7 @@ class DocumentError(Exception):
 class Etat:
     """Le document à un instant donné, avec les validations de l'auditeur."""
     donnees: bytes
-    validations: set
+    validations: dict
     libelle: str = ""
 
 
@@ -49,7 +49,7 @@ class Document:
     def _reinitialiser_historique(self):
         self._annulables: list = []
         self._retablissables: list = []
-        self._textes = None
+        self._analyse = None
         # Faux après une annulation : les numéros d'objets en mémoire ne sont
         # alors plus ceux du fichier sur le disque.
         self.numeros_du_disque = True
@@ -105,12 +105,17 @@ class Document:
         meta_mod.ecrire_metadonnees(self._pdf, meta)
 
     # --------------------------------------------------- texte des éléments
-    def textes(self) -> dict:
-        """{(page, mcid): texte}, gardé tant que le contenu ne change pas."""
+    def analyse(self) -> tuple:
+        """contenu.analyser(), gardé tant que les pages ne changent pas."""
         self._exiger_ouvert()
-        if self._textes is None:
-            self._textes = contenu.textes_marques(self._pdf)
-        return self._textes
+        if self._analyse is None:
+            self._analyse = contenu.analyser(self._pdf)
+        return self._analyse
+
+    def textes(self) -> dict:
+        """{(page, mcid): texte}"""
+        return {cle: c.texte for cle, c
+                in contenu.contenus_marques(self.analyse()[0]).items()}
 
     # ------------------------------------------- opérations et annulation
     def capturer(self) -> Etat:
@@ -148,7 +153,7 @@ class Document:
         except Exception:
             self._restaurer(avant)
             raise
-        self._textes = None
+        self._analyse = None
         self._structure_modifiee = True
         self._suivre_validations(valides)
         self.memoriser(avant, libelle)
@@ -196,22 +201,26 @@ class Document:
         nouveau = _ouvrir_octets(etat.donnees)
         self._pdf.close()
         self._pdf = nouveau
-        self._textes = None
+        self._analyse = None
         self.numeros_du_disque = False
         self._structure_modifiee = True
         self.validations.remplacer(etat.validations)
 
-    def _objets_valides(self) -> set:
-        """Numéros des éléments validés : ils survivent à un déplacement."""
-        return {n._objgen for n in self._noeuds()
+    def _objets_valides(self) -> dict:
+        """
+        {numéro d'objet: place} des éléments validés. Le numéro survit à un
+        déplacement dans l'arbre, la place non.
+        """
+        return {n._objgen: n._chemin for n in self._noeuds()
                 if n._objgen and self.validations.est_valide(n)}
 
-    def _suivre_validations(self, valides: set) -> None:
-        self.validations.remplacer(
-            n._chemin for n in self._noeuds() if n._objgen in valides)
+    def _suivre_validations(self, valides: dict) -> None:
+        self.validations.deplacer({
+            valides[n._objgen]: n._chemin for n in self._noeuds()
+            if n._objgen in valides})
 
     def _noeuds(self):
-        pile = [lire_structure(self._pdf).racine]
+        pile = [lire_arbre(self._pdf)]
         while pile:
             noeud = pile.pop()
             if noeud is not None:

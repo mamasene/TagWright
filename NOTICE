@@ -2,3 +2,12 @@ TagWright
 Copyright 2026 Les contributeurs de TagWright
 
 Ce produit est distribué sous licence Apache, version 2.0 (voir LICENSE).
+
+Ce produit contient un extrait du Référentiel d'évaluation de l'accessibilité
+des documents PDF (RAPDF) 1.1, édité par le Service information et presse du
+gouvernement luxembourgeois et publié sous licence CC BY 3.0 LU
+(https://creativecommons.org/licenses/by/3.0/lu/). Source :
+https://accessibilite.public.lu/fr/rapdf1.1/referentiel-technique.html
+Modification : seuls les intitulés des critères et leurs correspondances sont
+repris, dans tagwright/core/referentiels/rapdf-1.1.json. TagWright y associe
+ses propres règles automatiques ; cette association n'engage pas l'éditeur.

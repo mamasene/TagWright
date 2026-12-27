@@ -29,11 +29,12 @@ def _pdf_avec_figure(chemin):
 
 
 def _pdf_titre_problematique(chemin):
-    """PDF balisé dont le premier titre est un H2 (pas H1) -> à vérifier."""
+    """PDF balisé dont une image a une description douteuse -> à vérifier."""
     pdf = pikepdf.new()
     pdf.add_blank_page(page_size=(612, 792))
-    h2 = pdf.make_indirect(Dictionary(S=Name.H2))
-    doc = pdf.make_indirect(Dictionary(S=Name.Document, K=Array([h2])))
+    fig = pdf.make_indirect(Dictionary(S=Name.Figure, Alt=String("image1")))
+    h1 = pdf.make_indirect(Dictionary(S=Name.H1))
+    doc = pdf.make_indirect(Dictionary(S=Name.Document, K=Array([h1, fig])))
     pdf.Root.StructTreeRoot = pdf.make_indirect(
         Dictionary(Type=Name.StructTreeRoot, K=Array([doc]))
     )
@@ -45,7 +46,7 @@ def _pdf_titre_problematique(chemin):
 
 
 def _premier_titre(racine):
-    if racine.role.startswith("H") and len(racine.role) == 2:
+    if racine.role == "Figure":
         return racine
     for e in racine.enfants:
         r = _premier_titre(e)
@@ -116,7 +117,7 @@ def test_validation_ne_masque_pas_erreur_sure():
     doc.validations.definir(fig, True)
     recalculer_rapport(rap, doc._pdf, doc.validations)
     # L'erreur sûre (figure sans alt) doit toujours être présente
-    assert len(rap.erreurs) == 1
+    assert [p.regle for p in rap.erreurs if p._noeud is fig] == ["IMG-01"]
     doc.fermer()
 
 

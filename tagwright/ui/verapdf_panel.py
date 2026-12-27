@@ -17,7 +17,8 @@ class VeraPDFPanel(wx.Panel):
 
     def __init__(self, parent, get_chemin_pdf=None, on_poser_marqueur=None,
                  get_rapport_structure=None, on_aller_au_noeud=None,
-                 numeros_fiables=None):
+                 numeros_fiables=None, on_validation=None,
+                 verdict_actuel=None):
         super().__init__(parent)
         # Fonction fournie par la fenêtre : renvoie le chemin du PDF à valider
         # (le fichier enregistré, car veraPDF lit un fichier sur disque).
@@ -32,6 +33,10 @@ class VeraPDFPanel(wx.Panel):
         # Fonction qui dit si les numéros d'objets du verdict sont encore ceux
         # du document en mémoire.
         self._numeros_fiables = numeros_fiables
+        # Prévenue après chaque verdict, pour compléter l'audit.
+        self._on_validation = on_validation
+        # Renvoie le verdict s'il vaut pour l'état actuel du document.
+        self._verdict_actuel = verdict_actuel
         self._dernier_diagnostic = ""
         self._dernier_rapport = None
         self._regles_affichees = []
@@ -240,6 +245,8 @@ class VeraPDFPanel(wx.Panel):
             return
 
         self._afficher_rapport(rap, chemin)
+        if self._on_validation is not None:
+            self._on_validation()
 
     def _afficher_indisponible(self):
         self.verdict.SetLabel("veraPDF n'est pas installé")
@@ -292,14 +299,19 @@ class VeraPDFPanel(wx.Panel):
         """Pose le marqueur d'identification PDF/UA, avec avertissement."""
         if self._on_poser_marqueur is None:
             return
+        actuel = self._verdict_actuel() if self._verdict_actuel else None
+        permis, raison = verapdf.marqueur_permis(actuel, actuel is not None)
+        if not permis:
+            wx.MessageBox(raison, "Marqueur PDF/UA impossible",
+                          wx.OK | wx.ICON_INFORMATION)
+            return
         rep = wx.MessageBox(
             "Le marqueur PDF/UA DÉCLARE que le document est conforme à la "
-            "norme. Il doit être posé en DERNIÈRE étape, une fois tous les "
-            "autres problèmes corrigés — sinon le document affirmerait une "
-            "conformité qu'il n'a pas.\n\n"
-            "Conseil : lancez d'abord « Valider » ; n'ajoutez ce marqueur que "
-            "lorsque veraPDF ne signale plus que la clause 5 (le marqueur "
-            "lui-même).\n\n"
+            "norme. veraPDF ne relève plus que son absence, mais une machine "
+            "ne contrôle pas tout.\n\n"
+            "Avant de déclarer la conformité, vérifiez vous-même les textes "
+            "alternatifs, l'ordre de lecture, les titres et la langue : voyez "
+            "« Critères à juger » dans l'onglet Audit.\n\n"
             "Ajouter le marqueur PDF/UA-1 maintenant ?",
             "Déclarer la conformité PDF/UA",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,

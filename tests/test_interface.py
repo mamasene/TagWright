@@ -181,3 +181,56 @@ def test_notification_envoyee_au_lecteur_d_ecran(fenetre):
     from tagwright.ui.notification import notifier
     attendu = sys.platform == "win32"
     assert notifier(fenetre.GetHandle(), "Décoratif, 100 %") is attendu
+
+
+def _choisir_vue(panneau, vue):
+    panneau.vue.SetSelection(vue)
+    panneau._remplir()
+
+
+def test_audit_trois_vues(fenetre, tmp_path):
+    from tagwright.ui import audit_panel as ap
+    panneau = fenetre.audit_panel
+    assert panneau.liste.GetItemCount() == 0
+    _ouvrir(fenetre, tmp_path / "a.pdf")
+    assert "1 " not in panneau.vue.GetString(ap.PROBLEMES)[:2]
+    assert panneau.liste.GetItemText(0) == "Erreur certaine"
+    assert "n'est pas balisé" in panneau.detail.GetValue()
+    assert "Correction" in panneau.detail.GetValue()
+    _choisir_vue(panneau, ap.TOUT)
+    from tagwright.core import regles
+    assert panneau.liste.GetItemCount() == len(regles.REGLES)
+    _choisir_vue(panneau, ap.CRITERES)
+    assert panneau.liste.GetItemCount() == 47
+
+
+def test_juger_un_critere(fenetre, tmp_path, monkeypatch):
+    from tagwright.ui import audit_panel as ap, jugement_dialog as jd
+    _ouvrir(fenetre, tmp_path / "a.pdf")
+    panneau = fenetre.audit_panel
+    _choisir_vue(panneau, ap.CRITERES)
+    premier, second = panneau._entrees[:2]
+    assert premier.a_juger
+
+    def repondre(dlg):
+        dlg.verdict.SetSelection(1)
+        dlg.commentaire.SetValue("vu page 1")
+        dlg.auditeur.SetValue("Awa")
+        return wx.ID_OK
+    monkeypatch.setattr(jd.JugementDialog, "ShowModal", repondre)
+    panneau._agir()
+    j = fenetre.doc.validations.jugement(premier.cle)
+    assert (j["verdict"], j["auditeur"]) == ("conforme", "Awa")
+    # On passe seul au critère suivant, et le jugement est sur le disque.
+    assert panneau._choisi().id == second.id
+    assert (tmp_path / "a.tagwright.json").exists()
+    from tagwright.core import reglages
+    assert reglages.lire("auditeur") == "Awa"
+
+
+def test_marqueur_refuse_sans_verdict(fenetre, tmp_path):
+    _ouvrir(fenetre, tmp_path / "a.pdf")
+    fenetre.verapdf_panel._on_marqueur(None)
+    assert "verdict veraPDF" in fenetre.messages[-1]
+    from tagwright.core import metadata
+    assert metadata.lire_marqueur_pdfua(fenetre.doc._pdf) == 0

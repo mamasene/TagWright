@@ -78,24 +78,23 @@ def lire_role_map(pdf: pikepdf.Pdf) -> dict:
     return resultat
 
 
-def est_standard(role: str, role_map: dict = None) -> bool:
+def resoudre(role: str, role_map: dict = None) -> str:
     """
-    Vrai si le rôle est standard, soit directement, soit parce qu'il est
-    mappé (éventuellement indirectement) vers un type standard.
+    Type standard d'un rôle, en suivant le RoleMap. Le rôle lui-même s'il ne
+    mène à aucun type standard.
     """
-    if role in TYPES_STANDARD:
-        return True
-    if not role_map:
-        return False
-    # Suivre la chaîne de mapping (avec garde anti-boucle).
-    vus = set()
-    courant = role
-    while courant in role_map and courant not in vus:
+    courant, vus = role, set()
+    while courant not in TYPES_STANDARD:
+        if not role_map or courant in vus or courant not in role_map:
+            return role
         vus.add(courant)
         courant = role_map[courant]
-        if courant in TYPES_STANDARD:
-            return True
-    return False
+    return courant
+
+
+def est_standard(role: str, role_map: dict = None) -> bool:
+    """Vrai si le rôle est standard, directement ou par correspondance."""
+    return resoudre(role, role_map) in TYPES_STANDARD
 
 
 def definir_correspondance(pdf: pikepdf.Pdf, type_source: str,

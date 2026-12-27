@@ -21,10 +21,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 import pikepdf
 
-from . import contenu
+from . import contenu, regles, rolemap
 
-
-NIVEAUX_TITRE = {"H1": 1, "H2": 2, "H3": 3, "H4": 4, "H5": 5, "H6": 6}
 
 # Catégories de gravité / fiabilité d'un constat.
 ERREUR = "erreur"            # défaut certain
@@ -50,6 +48,13 @@ class NoeudStructure:
     # Chemin positionnel dans l'arbre (ex. "0/3/1"), identifiant stable
     # pour la persistance des validations à travers les sauvegardes.
     _chemin: str = ""
+    # Correspondances de types du document, partagées par tous les nœuds.
+    _role_map: dict = field(default_factory=dict)
+
+    @property
+    def type(self) -> str:
+        """Le type standard de l'élément, en suivant le RoleMap."""
+        return rolemap.resoudre(self.role, self._role_map)
 
     @property
     def a_probleme(self) -> bool:
@@ -65,6 +70,11 @@ class Probleme:
     role: str = ""
     texte: str = ""
     _noeud: object = None
+    regle: str = ""       # identifiant de la règle, ex. "IMG-01"
+    page: Optional[int] = None        # index, à partir de 0
+    correction: str = ""
+    priorite: int = regles.MAJEUR
+    source: str = "TagWright"         # ou "veraPDF"
 
 
 @dataclass
@@ -73,6 +83,14 @@ class RapportStructure:
     inventaire: dict = field(default_factory=dict)
     problemes: list = field(default_factory=list)
     est_balise: bool = False
+    # Un regles.Resultat par règle : ce qui a été contrôlé, et ce qui ne l'a
+    # pas été.
+    resultats: list = field(default_factory=list)
+    # Ce qui permet de recalculer sans relire les pages.
+    analyse: object = None            # (pages, refus) de contenu.analyser
+    verdict: object = None            # RapportVeraPDF à jour, ou None
+    # Ce que contient le document, pour savoir quels critères s'appliquent.
+    presence: dict = field(default_factory=dict)
 
     @property
     def erreurs(self):
@@ -95,72 +113,47 @@ class RapportStructure:
 
 # --------------------------------------------------------------------- lecture
 
-def recalculer_rapport(rapport: RapportStructure, pdf, validations=None) -> None:
+def recalculer_rapport(rapport: RapportStructure, pdf, validations=None,
+                       verdict=None) -> None:
     """
-    Recalcule les problèmes d'un rapport EXISTANT après des éditions, sans
-    reconstruire l'arbre (donc sans casser les références que l'interface
-    détient déjà vers les nœuds).
+    Refait l'audit d'un rapport EXISTANT après une édition, sans reconstruire
+    l'arbre : l'interface garde ses références vers les nœuds.
 
-    On efface les problèmes de chaque nœud et la liste globale, on revérifie
-    les métadonnées globales, puis on relance la détection sur l'arbre en place.
+    verdict est le rapport veraPDF, seulement s'il porte sur l'état actuel.
     """
-    if rapport.racine is None:
-        return
-    # Vider les problèmes de tous les nœuds.
-    def vider(noeud):
-        noeud.problemes = []
-        for e in noeud.enfants:
-            vider(e)
-    vider(rapport.racine)
-    # Vider la liste globale et l'inventaire, puis tout recalculer.
-    rapport.problemes = []
-    rapport.inventaire = {}
-    _inventorier(rapport.racine, rapport.inventaire)
-    _verifier_metadonnees_globales(pdf, rapport)
-    _detecter_problemes(rapport.racine, rapport, validations)
+    rapport.verdict = verdict
+    _auditer(rapport, pdf, validations)
 
 
-def lire_structure(pdf: pikepdf.Pdf, validations=None,
-                   textes=None) -> RapportStructure:
-    """
-    Lit l'arbre et détecte les problèmes. textes, {(page, mcid): texte}, sert
-    à nommer chaque élément par ce qu'il affiche (voir contenu.textes_marques).
-    """
-    rapport = RapportStructure()
-
-    # --- Cas 1 : document NON balisé. C'est l'échec PDF/UA le plus grave. ---
-    if "/StructTreeRoot" not in pdf.Root:
-        rapport.est_balise = False
-        rapport.problemes.append(Probleme(
-            categorie=ERREUR,
-            critere="WCAG 1.3.1 / PDF/UA (document non balisé)",
-            description="Le document n'a aucun arbre de structure : il n'est "
-                        "pas balisé. Un lecteur d'écran ne peut ni naviguer "
-                        "par titres, ni identifier listes, tableaux ou images. "
-                        "C'est l'obstacle d'accessibilité le plus grave. "
-                        "Le document doit être entièrement balisé.",
-        ))
-        # On vérifie quand même les métadonnées de base (langue, titre),
-        # car elles existent indépendamment du balisage.
-        _verifier_metadonnees_globales(pdf, rapport)
-        return rapport
-
-    rapport.est_balise = True
-    struct_root = pdf.Root.StructTreeRoot
-
+def lire_arbre(pdf: pikepdf.Pdf, textes=None) -> Optional[NoeudStructure]:
+    """L'arbre de structure, ou None si le document n'est pas balisé."""
+    struct_root = pdf.Root.get("/StructTreeRoot")
+    if not isinstance(struct_root, pikepdf.Dictionary):
+        return None
     racine = NoeudStructure(role="Document")
     index_pages = contenu.index_des_pages(pdf)
+    role_map = rolemap.lire_role_map(pdf)
     for i, enfant in enumerate(_iter_enfants(struct_root.get("/K"))):
         n = _construire_noeud(enfant, 0, chemin=str(i), pdf=pdf,
-                              textes=textes, index_pages=index_pages)
+                              textes=textes, index_pages=index_pages,
+                              role_map=role_map)
         if n is not None:
             racine.enfants.append(n)
-    rapport.racine = racine
+    return racine
 
-    _inventorier(racine, rapport.inventaire)
-    _verifier_metadonnees_globales(pdf, rapport)
-    _detecter_problemes(racine, rapport, validations)
 
+def lire_structure(pdf: pikepdf.Pdf, validations=None, textes=None,
+                   analyse=None, verdict=None) -> RapportStructure:
+    """
+    Lit l'arbre et fait l'audit. textes, {(page, mcid): texte}, sert à nommer
+    chaque élément par ce qu'il affiche. analyse, le résultat de
+    contenu.analyser, permet de contrôler le contenu des pages : sans lui, ces
+    règles sont « non testées ».
+    """
+    rapport = RapportStructure(analyse=analyse, verdict=verdict)
+    rapport.racine = lire_arbre(pdf, textes)
+    rapport.est_balise = rapport.racine is not None
+    _auditer(rapport, pdf, validations)
     return rapport
 
 
@@ -184,8 +177,10 @@ def _texte_affiche(elem, textes, index_pages, page) -> str:
 
 
 def _construire_noeud(elem, profondeur, chemin="", pdf=None, textes=None,
-                      index_pages=None, page=None):
-    if not isinstance(elem, pikepdf.Dictionary):
+                      index_pages=None, page=None, role_map=None):
+    # Sans type (/S), ce n'est pas un élément mais une référence : contenu
+    # marqué d'une page, lien ou champ de formulaire.
+    if not isinstance(elem, pikepdf.Dictionary) or "/S" not in elem:
         return None
     if elem.get("/Pg") is not None and index_pages:
         page = index_pages.get(elem.Pg.objgen, page)
@@ -205,13 +200,15 @@ def _construire_noeud(elem, profondeur, chemin="", pdf=None, textes=None,
         _objgen=objgen,
         _pdf=pdf,
         _chemin=chemin,
+        _role_map=role_map or {},
     )
     if profondeur > 100:
         return noeud
     for i, enfant in enumerate(_iter_enfants(elem.get("/K"))):
         n = _construire_noeud(enfant, profondeur + 1,
                               chemin=f"{chemin}/{i}", pdf=pdf, textes=textes,
-                              index_pages=index_pages, page=page)
+                              index_pages=index_pages, page=page,
+                              role_map=role_map)
         if n is not None:
             noeud.enfants.append(n)
     return noeud
@@ -246,45 +243,6 @@ def _iter_enfants(K):
         yield K
 
 
-# --------------------------------------------------------------- métadonnées
-
-def _verifier_metadonnees_globales(pdf, rapport):
-    """Langue et titre du document : exigences PDF/UA de base."""
-    root = pdf.Root
-
-    # Langue (PDF/UA : /Lang requis ; WCAG 3.1.1)
-    lang = root.get("/Lang")
-    if not lang or not str(lang).strip():
-        rapport.problemes.append(Probleme(
-            categorie=ERREUR,
-            critere="WCAG 3.1.1 / PDF/UA",
-            description="La langue du document n'est pas déclarée (/Lang). "
-                        "Le lecteur d'écran ne saura pas dans quelle langue "
-                        "prononcer le texte.",
-        ))
-
-    # Titre du document (PDF/UA : titre requis ; WCAG 2.4.2)
-    titre = pdf.docinfo.get("/Title")
-    if not titre or not str(titre).strip():
-        rapport.problemes.append(Probleme(
-            categorie=ERREUR,
-            critere="WCAG 2.4.2 / PDF/UA",
-            description="Le document n'a pas de titre dans ses métadonnées.",
-        ))
-    else:
-        # Titre présent : vérifier que DisplayDocTitle est activé.
-        vp = root.get("/ViewerPreferences")
-        ddt = vp.get("/DisplayDocTitle") if vp else None
-        if not ddt:
-            rapport.problemes.append(Probleme(
-                categorie=A_VERIFIER,
-                critere="PDF/UA (DisplayDocTitle)",
-                description="Un titre existe mais l'option « afficher le titre "
-                            "plutôt que le nom de fichier » (DisplayDocTitle) "
-                            "n'est pas activée. À corriger pour PDF/UA.",
-            ))
-
-
 # --------------------------------------------------------------- inventaire
 
 def _inventorier(noeud, compteur):
@@ -296,187 +254,163 @@ def _inventorier(noeud, compteur):
 
 # --------------------------------------------------------------- détection
 
-def _detecter_problemes(racine, rapport, validations=None):
-    _verifier_figures(racine, rapport)
-    _verifier_titres(racine, rapport)
-    _verifier_tableaux(racine, rapport)
-    _verifier_liens(racine, rapport)
-    # Retirer les points "à vérifier" que l'auditeur a déjà validés.
+def _auditer(rapport, pdf, validations=None):
+    """Applique toutes les règles et remplit le rapport et les nœuds."""
+    pages, refus = rapport.analyse or (None, [])
+    contexte = regles.Contexte(pdf, rapport.racine, pages, refus)
+    rapport.resultats = regles.evaluer(contexte)
+    rapport.presence = _presence(contexte)
+    rapport.problemes = []
+    rapport.inventaire = {}
+    if rapport.racine is not None:
+        _inventorier(rapport.racine, rapport.inventaire)
+    for n in contexte.noeuds:
+        n.problemes = []
+    for resultat in rapport.resultats:
+        r = resultat.regle
+        for c in resultat.constats:
+            n = c.noeud
+            if n is not None and c.court:
+                n.problemes.append(c.court)
+            rapport.problemes.append(Probleme(
+                categorie=ERREUR if c.certain else A_VERIFIER,
+                critere=r.references, description=c.description,
+                role=n.role if n is not None else "",
+                texte=(n.texte if n is not None else "") or c.texte,
+                _noeud=n, regle=r.id, correction=r.correction,
+                priorite=r.priorite,
+                page=c.page if c.page is not None
+                else getattr(n, "page", None)))
+    if rapport.verdict is not None:
+        _reunir_verapdf(rapport)
     if validations is not None:
-        _filtrer_valides(racine, rapport, validations)
+        _filtrer_valides(rapport, validations)
 
 
-def _filtrer_valides(racine, rapport, validations):
+def _presence(contexte) -> dict:
     """
-    Retire les constats « à vérifier » que l'auditeur a marqués comme validés,
-    À LA FOIS de la liste globale ET du nœud lui-même (pour que l'arbre cesse
-    d'afficher le marqueur de problème). Les erreurs sûres ne sont jamais
-    masquées par une validation (un défaut certain reste un défaut).
+    {contenu: vrai, faux, ou None si on ne sait pas}. Faux doit être certain :
+    il permet d'écarter un critère sans intervention humaine.
     """
-    # 1. Vider le(s) problème(s) "à vérifier" sur les nœuds validés, MAIS
-    #    seulement si le nœud ne porte pas d'erreur sûre (une erreur certaine
-    #    ne doit jamais être masquée par une validation).
-    erreurs_par_noeud = set()
-    for p in rapport.problemes:
-        if p.categorie == ERREUR and p._noeud is not None:
-            erreurs_par_noeud.add(id(p._noeud))
+    genres = {contenu.nom(a.get("/Subtype")) for _, a in contexte.annotations}
+    visuels = contexte.types["Figure"] > 0
+    if not visuels:
+        if contexte.pages is None or contexte.refus:
+            visuels = None
+        else:
+            visuels = any(e.genre != "texte" for p in contexte.pages
+                          for e in p.elements)
+    champs = [a for _, a in contexte.annotations
+              if contenu.nom(a.get("/Subtype")) == "Widget"]
+    return {
+        "visuels": visuels,
+        "liens": "Link" in genres or contexte.types["Link"] > 0,
+        "champs": bool(champs),
+        "boutons": any(regles.est_bouton(a) for a in champs),
+        "animations": bool(genres & {"Movie", "Screen", "RichMedia", "3D",
+                                     "Sound"}),
+    }
 
-    def nettoyer_noeud(noeud):
-        if validations.est_valide(noeud) and noeud.problemes \
-                and id(noeud) not in erreurs_par_noeud:
-            noeud.problemes = []
-        for e in noeud.enfants:
-            nettoyer_noeud(e)
-    nettoyer_noeud(racine)
 
-    # 2. Retirer de la liste globale les "à vérifier" liés à un nœud validé.
+# Ce que couvre chaque clause de PDF/UA-1, du plus précis au plus général.
+_CLAUSES = {
+    "5": "identification PDF/UA", "7.1": "contenu et métadonnées",
+    "7.2": "texte, langue, listes et tableaux", "7.3": "images",
+    "7.4": "titres", "7.5": "tableaux", "7.7": "formules", "7.9": "notes",
+    "7.10": "calques", "7.11": "fichiers joints", "7.15": "formulaire XFA",
+    "7.16": "protection", "7.18": "liens, champs et annotations",
+    "7.20": "objets réutilisés", "7.21": "polices",
+}
+
+
+def theme_clause(clause: str) -> str:
+    morceaux = clause.split(".")
+    while morceaux:
+        theme = _CLAUSES.get(".".join(morceaux))
+        if theme:
+            return theme
+        morceaux.pop()
+    return "autre exigence"
+
+
+def _reunir_verapdf(rapport):
+    """
+    Ajoute les échecs veraPDF que TagWright n'a pas déjà signalés, pour qu'il
+    n'y ait qu'une liste. L'audit ne peut donc plus annoncer « aucun problème »
+    quand veraPDF en trouve.
+    """
+    from .verapdf import objgen_depuis_contexte
+    for echec in rapport.verdict.regles:
+        test = f"{echec.clause}-{echec.test_number}"
+        concernes = [r for r in rapport.resultats if test in r.regle.verapdf]
+        if any(r.etat == regles.NON_CONFORME for r in concernes):
+            continue                          # déjà signalé, et en français
+        if concernes and not rapport.est_balise \
+                and concernes[0].etat == regles.NON_APPLICABLE:
+            continue                          # conséquence de DOC-01
+        resultat = concernes[0] if concernes else None
+        if resultat is not None:
+            resultat.etat = regles.NON_CONFORME
+            resultat.raison = "signalé par veraPDF"
+        noeud = None
+        for contexte in echec.contextes[:1]:
+            noeud = trouver_noeud_par_objgen(
+                rapport.racine, objgen_depuis_contexte(contexte))
+        theme = theme_clause(echec.clause)
+        description = (f"veraPDF signale {echec.nb_echecs} échec(s), {theme}. "
+                       "Texte de la règle, en anglais : "
+                       f"{echec.description}")
+        correction = resultat.regle.correction if resultat else ""
+        priorite = regles.MAJEUR
+        if test == "5-1":
+            description = ("Le marqueur PDF/UA est absent. C'est normal tant "
+                           "que les autres problèmes ne sont pas corrigés.")
+            correction = ("En dernier : onglet Validation PDF/UA, bouton "
+                          "« Marqueur PDF/UA ».")
+            priorite = regles.MINEUR
+        if noeud is not None:
+            noeud.problemes.append(f"veraPDF, {theme}")
+        rapport.problemes.append(Probleme(
+            categorie=ERREUR,
+            critere=f"PDF/UA, clause {echec.clause}",
+            description=description, priorite=priorite,
+            role=noeud.role if noeud is not None else "",
+            texte=noeud.texte if noeud is not None else "",
+            _noeud=noeud, source="veraPDF",
+            regle=resultat.regle.id if resultat is not None
+            else f"UA {test}",
+            correction=correction))
+
+
+def _filtrer_valides(rapport, validations):
+    """
+    Retire les points « à vérifier » que l'auditeur a validés, de la liste et
+    de l'arbre. Une erreur sûre n'est jamais masquée par une validation.
+    """
+    en_erreur = {id(p._noeud) for p in rapport.erreurs
+                 if p._noeud is not None}
+
+    def valide(p):
+        if p.categorie != A_VERIFIER:
+            return False
+        if p._noeud is None:
+            return validations.regle_validee(p.regle)
+        return validations.est_valide(p._noeud)
+
     gardes = []
     for p in rapport.problemes:
-        if p.categorie == A_VERIFIER and p._noeud is not None \
-                and validations.est_valide(p._noeud):
-            continue
-        gardes.append(p)
+        if not valide(p):
+            gardes.append(p)
+        elif p._noeud is not None and id(p._noeud) not in en_erreur:
+            p._noeud.problemes = []
     rapport.problemes = gardes
-
-
-def _verifier_figures(racine, rapport):
-    """
-    WCAG 1.1.1 + PDF/UA. Figure sans /Alt -> ERREUR SÛRE.
-    Figure AVEC /Alt -> réglée (plus aucun problème) : décrire une image
-    la retire directement des problèmes, sans étape « à vérifier ».
-    """
-    def parcourir(noeud):
-        if noeud.role == "Figure":
-            if not (noeud.alt and noeud.alt.strip()):
-                noeud.problemes.append("Image sans texte alternatif")
-                rapport.problemes.append(Probleme(
-                    categorie=ERREUR,
-                    critere="WCAG 1.1.1 / PDF/UA Matterhorn 13-004",
-                    description="Image (Figure) sans texte alternatif (/Alt).",
-                    role=noeud.role, texte=noeud.texte, _noeud=noeud,
-                ))
-            # Sinon : figure décrite = aucun problème, rien à signaler.
-        for e in noeud.enfants:
-            parcourir(e)
-    parcourir(racine)
-
-
-def _verifier_titres(racine, rapport):
-    """WCAG 1.3.1 / 2.4.6. Hiérarchie de titres."""
-    titres = []
-
-    def collecter(noeud):
-        if noeud.role in NIVEAUX_TITRE:
-            titres.append(noeud)
-        for e in noeud.enfants:
-            collecter(e)
-    collecter(racine)
-
-    if not titres:
-        # Document balisé mais sans aucun titre : suspect.
-        rapport.problemes.append(Probleme(
-            categorie=A_VERIFIER,
-            critere="WCAG 1.3.1 / 2.4.6",
-            description="Aucun titre (H1–H6) dans la structure. Si le document "
-                        "a des sections, elles devraient être balisées comme "
-                        "titres.",
-        ))
-        return
-
-    niveau_precedent = 0
-    for i, t in enumerate(titres):
-        niveau = NIVEAUX_TITRE[t.role]
-        if i == 0 and niveau != 1:
-            t.problemes.append(f"Premier titre {t.role} au lieu de H1")
-            rapport.problemes.append(Probleme(
-                categorie=A_VERIFIER,
-                critere="WCAG 1.3.1 / 2.4.6",
-                description=f"Le premier titre est un {t.role} au lieu d'un H1.",
-                role=t.role, texte=t.texte, _noeud=t,
-            ))
-        elif niveau > niveau_precedent + 1 and niveau_precedent > 0:
-            t.problemes.append(
-                f"Saut de niveau : {t.role} après H{niveau_precedent}"
-            )
-            rapport.problemes.append(Probleme(
-                categorie=A_VERIFIER,
-                critere="WCAG 1.3.1",
-                description=f"Saut dans la hiérarchie : {t.role} arrive après "
-                            f"un titre de niveau {niveau_precedent}. Les niveaux "
-                            f"ne doivent pas sauter (ex. H2 directement après H4).",
-                role=t.role, texte=t.texte, _noeud=t,
-            ))
-        niveau_precedent = niveau
-
-
-def _verifier_tableaux(racine, rapport):
-    """
-    WCAG 1.3.1 / PDF/UA. Un tableau (Table) doit avoir des cellules d'en-tête
-    (TH). Sans TH -> ERREUR. Présence de TH -> on ne juge pas la portée (scope),
-    qui demanderait un humain.
-    """
-    def parcourir(noeud):
-        if noeud.role == "Table":
-            a_th = _contient_role(noeud, "TH")
-            if not a_th:
-                noeud.problemes.append("Tableau sans cellule d'en-tête (TH)")
-                rapport.problemes.append(Probleme(
-                    categorie=ERREUR,
-                    critere="WCAG 1.3.1 / PDF/UA Matterhorn 15",
-                    description="Tableau (Table) sans aucune cellule d'en-tête "
-                                "(TH). Les lecteurs d'écran ne pourront pas "
-                                "associer les données à leurs en-têtes.",
-                    role=noeud.role, texte=noeud.texte, _noeud=noeud,
-                ))
-            else:
-                noeud.problemes.append("Vérifier la portée des en-têtes (scope)")
-                rapport.problemes.append(Probleme(
-                    categorie=A_VERIFIER,
-                    critere="WCAG 1.3.1",
-                    description="Tableau avec en-têtes : vérifier que la portée "
-                                "(Scope ou Headers) associe bien chaque cellule "
-                                "à son en-tête, surtout pour les tableaux "
-                                "complexes.",
-                    role=noeud.role, texte=noeud.texte, _noeud=noeud,
-                ))
-        for e in noeud.enfants:
-            parcourir(e)
-    parcourir(racine)
-
-
-def _verifier_liens(racine, rapport):
-    """
-    WCAG 2.4.4 / PDF/UA. Un lien (Link) devrait avoir un texte qui décrit sa
-    destination. On ne peut pas juger automatiquement la pertinence ->
-    À VÉRIFIER (et c'est souvent un point d'audit important).
-    """
-    nb_liens = [0]
-
-    def parcourir(noeud):
-        if noeud.role == "Link":
-            nb_liens[0] += 1
-        for e in noeud.enfants:
-            parcourir(e)
-    parcourir(racine)
-
-    if nb_liens[0] > 0:
-        rapport.problemes.append(Probleme(
-            categorie=A_VERIFIER,
-            critere="WCAG 2.4.4",
-            description=f"{nb_liens[0]} lien(s) détecté(s) : vérifier que "
-                        f"l'intitulé de chaque lien décrit sa destination "
-                        f"(éviter « cliquez ici »).",
-        ))
+    restants = {p.regle for p in gardes}
+    for r in rapport.resultats:
+        if r.etat == regles.A_JUGER and r.regle.id not in restants:
+            r.etat, r.raison = regles.CONFORME, "validé par l'auditeur"
 
 
 # ------------------------------------------------------------------ utilitaires
-
-def _contient_role(noeud, role_cible):
-    """Vrai si le sous-arbre de noeud contient au moins un role_cible."""
-    if noeud.role == role_cible:
-        return True
-    return any(_contient_role(e, role_cible) for e in noeud.enfants)
-
 
 def _role(elem):
     return contenu.nom(elem.get("/S")) or "?"

@@ -1,97 +1,74 @@
 """
-Génération d'un rapport d'audit d'accessibilité.
+Rapport d'audit d'accessibilité.
 
-Produit un document lisible qui récapitule l'état d'accessibilité d'un PDF :
-métadonnées, structure, problèmes détectés classés par critère, validations
-de l'auditeur, et verdict veraPDF si disponible.
+Quatre formats, choisis d'après l'extension :
+  - HTML (.html) : à lire et à transmettre, lui-même accessible ;
+  - Markdown (.md) : à relire et à modifier ;
+  - CSV (.csv) : une ligne par problème et par critère, pour un tableur ;
+  - JSON (.json) : toutes les données, pour un autre logiciel.
 
-Deux formats sont proposés :
-  - Markdown (.md) : léger, lisible tel quel, facile à relire et à modifier ;
-  - HTML (.html) : présentation soignée, accessible, imprimable, et
-    consultable dans un navigateur avec un lecteur d'écran.
+Le rapport dit toujours ce qui n'a PAS été contrôlé, et distingue les défauts
+certains du jugement humain.
 
-Le rapport distingue toujours les « erreurs sûres » (constats que la machine
-peut établir seule) des points « à vérifier » (jugement humain requis) —
-la distinction qui structure tout le travail d'audit dans TagWright.
+Les versions HTML et Markdown viennent du même plan (voir _plan) : elles ne
+peuvent pas se contredire.
 """
 
-import os
+import csv
 import html
+import io
+import json
+import os
+from collections import Counter, OrderedDict
 from datetime import datetime
-from collections import OrderedDict
 
-
-def _horodatage() -> str:
-    return datetime.now().strftime("%d/%m/%Y à %H:%M")
-
-
-def _grouper_par_critere(problemes):
-    """Regroupe les problèmes par critère, en conservant l'ordre d'apparition."""
-    groupes = OrderedDict()
-    for p in problemes:
-        groupes.setdefault(p.critere, []).append(p)
-    return groupes
+from . import grille, metadata, regles, verapdf
+from .structure import ERREUR
 
 
 def rassembler_donnees(document, rapport, rapport_verapdf=None,
                        validations=None, modifie=False) -> dict:
     """
-    Rassemble les informations nécessaires au rapport.
+    Rassemble les informations du rapport.
 
-    document : instance de core.document.Document (ouvert)
-    rapport : RapportStructure issu de lire_structure()
-    rapport_verapdf : RapportVeraPDF éventuel (peut être None)
-    validations : gestionnaire de validations de l'auditeur (peut être None)
-    modifie : vrai si des modifications ne sont pas enregistrées
+    document : core.document.Document ouvert ; rapport : RapportStructure ;
+    modifie : vrai si des modifications ne sont pas enregistrées.
 
     Un verdict veraPDF qui porte sur un autre fichier, ou sur une version
     antérieure de celui-ci, n'est JAMAIS repris : le rapport le signale.
     """
-    from . import metadata, verapdf
-
+    lignes = grille.evaluer(rapport, validations)
+    meta = metadata.lire_metadonnees(document._pdf)
     donnees = {
         "fichier": document.nom_fichier or "(sans nom)",
-        "chemin": document.chemin or "",
-        "date": _horodatage(),
-        "est_balise": getattr(rapport, "est_balise", True),
-        "inventaire": dict(getattr(rapport, "inventaire", {}) or {}),
-        "erreurs": list(getattr(rapport, "erreurs", []) or []),
-        "a_verifier": list(getattr(rapport, "a_verifier", []) or []),
-        "a_traiter": list(getattr(rapport, "a_traiter", []) or []),
-        "metadonnees": {},
-        "marqueur_pdfua": 0,
+        "pages": document.nombre_pages,
+        "empreinte": "",
+        "modifie": modifie,
+        "date": datetime.now().strftime("%d/%m/%Y à %H:%M"),
+        "auditeur": getattr(validations, "auditeur", "") or "",
+        "est_balise": rapport.est_balise,
+        "inventaire": dict(rapport.inventaire),
+        "erreurs": list(rapport.erreurs),
+        "a_verifier": list(rapport.a_verifier),
+        "resultats": list(rapport.resultats),
+        "criteres": lignes,
+        "couverture": grille.couverture(rapport, lignes),
+        "taux": grille.taux(lignes),
+        "historique": list(getattr(validations, "historique", [])),
+        "metadonnees": {
+            "titre": meta.titre, "langue": meta.langue, "auteur": meta.auteur,
+            "sujet": meta.sujet, "afficher_titre": meta.afficher_titre,
+        },
+        "marqueur_pdfua": metadata.lire_marqueur_pdfua(document._pdf),
         "verapdf": None,
         "verapdf_perime": False,
-        "nb_validations": 0,
     }
-
-    # Métadonnées du document.
-    try:
-        meta = metadata.lire_metadonnees(document._pdf)
-        donnees["metadonnees"] = {
-            "titre": getattr(meta, "titre", "") or "",
-            "langue": getattr(meta, "langue", "") or "",
-            "auteur": getattr(meta, "auteur", "") or "",
-            "sujet": getattr(meta, "sujet", "") or "",
-            "afficher_titre": bool(getattr(meta, "afficher_titre", False)),
-        }
-    except Exception:
-        pass
-
-    # Marqueur d'identification PDF/UA.
-    try:
-        donnees["marqueur_pdfua"] = metadata.lire_marqueur_pdfua(document._pdf)
-    except Exception:
-        pass
-
-    # Nombre de points validés par l'auditeur.
-    if validations is not None:
+    if document.chemin:
         try:
-            donnees["nb_validations"] = len(getattr(validations, "_validees", []))
-        except Exception:
+            donnees["empreinte"] = verapdf.empreinte_fichier(document.chemin)
+        except OSError:
             pass
 
-    # Verdict veraPDF.
     if rapport_verapdf is not None and not verapdf.verdict_a_jour(
             rapport_verapdf, document.chemin, modifie):
         donnees["verapdf_perime"] = True
@@ -104,359 +81,363 @@ def rassembler_donnees(document, rapport, rapport_verapdf=None,
             "regles_echouees": rapport_verapdf.regles_echouees,
             "checks_echoues": rapport_verapdf.checks_echoues,
             "regles": [
-                {
-                    "specification": r.specification,
-                    "clause": r.clause,
-                    "description": r.description,
-                    "occurrences": r.nb_echecs,
-                }
+                {"specification": r.specification, "clause": r.clause,
+                 "description": r.description, "occurrences": r.nb_echecs}
                 for r in rapport_verapdf.regles
             ],
         }
-
     return donnees
 
 
-_TITRE_PERIME = "Validation veraPDF : non incluse"
-_TEXTE_PERIME = (
-    "Une validation a été effectuée, mais elle ne porte pas sur la version "
-    "actuelle de ce document. Son verdict n'est donc pas repris ici. "
-    "Enregistrez le document et relancez la validation.")
+# -------------------------------------------------------------------- plan
+#
+# Le rapport est une suite de blocs : ("titre", niveau, texte),
+# ("texte", texte), ("liste", [textes]), ("tableau", légende, en-têtes, lignes).
+
+def _oui(valeur, sinon):
+    return valeur or sinon
 
 
-# ------------------------------------------------------------------ Markdown
+def _groupes(problemes):
+    """Regroupe par règle, le plus grave d'abord."""
+    groupes: dict = OrderedDict()
+    for p in sorted(problemes, key=lambda p: p.priorite):
+        groupes.setdefault((p.regle, p.critere, p.source), []).append(p)
+    return groupes.values()
+
+
+def _detail(p) -> str:
+    """Où se trouve un problème : page, élément, extrait."""
+    bouts = []
+    if p.page is not None and not p.description.startswith("Page "):
+        bouts.append(f"page {p.page + 1}")
+    if p.role:
+        bouts.append(p.role)
+    if p.texte:
+        bouts.append(f"« {p.texte[:70]} »")
+    return ", ".join(bouts)
+
+
+def _problemes(problemes):
+    for groupe in _groupes(problemes):
+        p = groupe[0]
+        regle = regles.par_id(p.regle)
+        titre = regle.titre if regle else f"veraPDF, règle {p.regle[3:]}"
+        yield ("titre", 3, f"{p.regle} — {titre} : {len(groupe)} "
+                           "occurrence(s)")
+        yield ("texte", f"Priorité : {regles.PRIORITES[p.priorite]}. "
+                        f"Références : {p.critere}. "
+                        f"Source : {p.source}.")
+        exemples = []
+        for x in groupe[:10]:
+            ou = _detail(x)
+            exemples.append(x.description + (f" ({ou})" if ou else ""))
+        yield ("liste", exemples)
+        if len(groupe) > 10:
+            yield ("texte", f"Et {len(groupe) - 10} autre(s). La liste "
+                            "complète est dans l'export CSV ou JSON.")
+        if p.correction:
+            yield ("texte", f"Correction conseillée : {p.correction}")
+
+
+def _plan(d: dict):
+    c = d["couverture"]
+    yield ("titre", 1, "Rapport d'audit d'accessibilité")
+    yield ("liste", [
+        f"Document : {d['fichier']}, {d['pages']} page(s)",
+        f"Date de l'audit : {d['date']}",
+        f"Auditeur : {_oui(d['auditeur'], 'non renseigné')}",
+        "Outil : TagWright. Référentiels : RAPDF 1.1, WCAG 2.2 et PDF/UA-1 "
+        "(ISO 14289-1)",
+        f"Empreinte SHA-256 du fichier : {_oui(d['empreinte'], 'inconnue')}",
+    ])
+    if d["modifie"]:
+        yield ("texte", "Attention : l'audit porte sur des modifications qui "
+                        "ne sont pas encore enregistrées. L'empreinte est "
+                        "celle de la dernière version enregistrée.")
+
+    yield ("titre", 2, "Synthèse")
+    if not d["est_balise"]:
+        yield ("texte", "Le document n'est pas balisé : un lecteur d'écran ne "
+                        "peut ni naviguer, ni restituer correctement son "
+                        "contenu.")
+    marqueur = d["marqueur_pdfua"]
+    yield ("liste", [
+        f"Erreurs certaines : {len(d['erreurs'])}",
+        f"Points signalés, à vérifier : {len(d['a_verifier'])}",
+        f"Critères qui attendent un jugement humain : {c.a_juger} sur "
+        f"{c.criteres}",
+        f"Contrôles automatiques : {c.controles} effectué(s), {c.sans_objet} "
+        f"sans objet, {c.non_testes} non testé(s)",
+        f"Taux de conformité : {d['taux']:.0f} % des critères applicables"
+        if d["taux"] is not None else
+        "Taux de conformité : non calculé tant que des critères restent à "
+        "juger",
+        "Marqueur PDF/UA : " + (f"présent (PDF/UA-{marqueur})" if marqueur
+                                else "absent"),
+    ])
+    if c.a_juger or c.non_testes:
+        yield ("texte", "Cet audit n'est pas terminé. Il ne permet pas "
+                        "d'affirmer que le document est accessible.")
+
+    yield from _plan_verapdf(d)
+
+    yield ("titre", 2, "Erreurs certaines")
+    if d["erreurs"]:
+        yield from _problemes(d["erreurs"])
+    else:
+        yield ("texte", "Aucune erreur certaine détectée par les contrôles "
+                        "effectués.")
+    yield ("titre", 2, "Points à vérifier")
+    if d["a_verifier"]:
+        yield ("texte", "La machine signale une situation possible ; seule "
+                        "une personne peut trancher.")
+        yield from _problemes(d["a_verifier"])
+    else:
+        yield ("texte", "Aucun point en attente.")
+
+    yield ("titre", 2, "Critères du RAPDF 1.1")
+    par_etat = Counter(x.etat for x in d["criteres"])
+    yield ("texte", ", ".join(f"{etat} : {par_etat[etat]}" for etat in (
+        regles.CONFORME, regles.NON_CONFORME, regles.A_JUGER,
+        regles.NON_APPLICABLE) if par_etat[etat]).capitalize() + ".")
+    yield ("tableau", "État de chaque critère",
+           ["Critère", "Niveau", "Intitulé", "État", "Justification"],
+           [[x.id, x.niveau, x.texte, x.etat, _justification(x)]
+            for x in d["criteres"]])
+
+    yield ("titre", 2, "Contrôles automatiques")
+    yield ("tableau", "Résultat de chaque contrôle",
+           ["Règle", "Intitulé", "État", "Remarque"],
+           [[r.regle.id, r.regle.titre, r.etat, r.raison or
+             (f"{len(r.constats)} constat(s)" if r.constats else "")]
+            for r in d["resultats"]])
+
+    m = d["metadonnees"]
+    yield ("titre", 2, "Le document")
+    yield ("tableau", "Métadonnées", ["Élément", "Valeur"], [
+        ["Titre", _oui(m["titre"], "manquant")],
+        ["Langue", _oui(m["langue"], "manquante")],
+        ["Auteur", _oui(m["auteur"], "non renseigné")],
+        ["Affichage du titre dans la fenêtre",
+         "activé" if m["afficher_titre"] else "désactivé"]])
+    if d["inventaire"]:
+        yield ("tableau", "Éléments de structure",
+               ["Type d'élément", "Nombre"],
+               [[role, n] for role, n in sorted(d["inventaire"].items(),
+                                                key=lambda x: -x[1])])
+
+    yield ("titre", 2, "Méthode et limites")
+    yield ("liste", [
+        "TagWright contrôle la structure, le contenu des pages, les liens et "
+        "les champs. Le tableau des contrôles automatiques en donne la liste.",
+        "veraPDF, s'il a été lancé, contrôle les exigences techniques de "
+        "PDF/UA-1.",
+        "La pertinence des textes alternatifs, l'ordre de lecture, la "
+        "structure des titres et les contrastes relèvent de l'auditeur.",
+        "TagWright ne mesure pas les contrastes.",
+    ])
+    source = grille.referentiel()
+    yield ("texte", f"Les intitulés des critères viennent du RAPDF 1.1, "
+                    f"{source['editeur']}, licence {source['licence']} "
+                    f"({source['source']}). Leur association aux contrôles "
+                    "automatiques est propre à TagWright. Le critère T1 est "
+                    "un complément de TagWright.")
+
+
+def _justification(ligne) -> str:
+    j = ligne.jugement
+    texte = ligne.raison
+    if ligne.raison == "jugé par l'auditeur" and j:
+        qui = j.get("auditeur") or "auditeur non nommé"
+        texte = f"jugé par {qui}, le {_jour(j.get('date', ''))}"
+        if j.get("commentaire"):
+            texte += f" : {j['commentaire']}"
+    return texte
+
+
+def _jour(date_iso: str) -> str:
+    try:
+        return datetime.fromisoformat(date_iso).strftime("%d/%m/%Y")
+    except ValueError:
+        return "date inconnue"
+
+
+def _plan_verapdf(d):
+    v = d["verapdf"]
+    if v:
+        yield ("titre", 2, "Validation veraPDF")
+        if v["conforme"]:
+            yield ("texte", f"Conforme au profil {v['profil']} : "
+                            f"{v['regles_passees']} règles vérifiées, aucune "
+                            "en échec. Cela ne couvre que les exigences "
+                            "vérifiables par une machine.")
+        else:
+            yield ("texte", f"Non conforme : {v['regles_echouees']} règle(s) "
+                            f"non respectée(s), {v['checks_echoues']} "
+                            "échec(s) au total.")
+            yield ("tableau", "Règles PDF/UA non respectées",
+                   ["Norme et clause", "Règle, en anglais", "Occurrences"],
+                   [[f"{r['specification']} §{r['clause']}",
+                     r["description"], r["occurrences"]]
+                    for r in v["regles"]])
+        yield ("texte", f"veraPDF {v['version']}.")
+    elif d["verapdf_perime"]:
+        yield ("titre", 2, "Validation veraPDF : non incluse")
+        yield ("texte", "Une validation a été effectuée, mais elle ne porte "
+                        "pas sur la version actuelle de ce document. "
+                        "Enregistrez le document et relancez la validation.")
+    else:
+        yield ("titre", 2, "Validation veraPDF : non effectuée")
+        yield ("texte", "Les exigences techniques de PDF/UA n'ont pas toutes "
+                        "été contrôlées.")
+
+
+# ---------------------------------------------------------------- formats
+
+def _md(texte) -> str:
+    """Empêche un texte du document d'être pris pour de la mise en forme."""
+    texte = " ".join(str(texte).split())
+    for signe in "\\`*_[]<>|":
+        texte = texte.replace(signe, "\\" + signe)
+    return texte
+
 
 def generer_markdown(donnees: dict) -> str:
-    """Produit le rapport au format Markdown."""
-    L = []
-    a = L.append
-
-    a("# Rapport d'audit d'accessibilité")
-    a("")
-    a(f"**Document :** {donnees['fichier']}  ")
-    a(f"**Date de l'audit :** {donnees['date']}  ")
-    a("**Outil :** TagWright — référentiels WCAG 2.2 et PDF/UA (ISO 14289)")
-    a("")
-
-    # Synthèse
-    nb_err = len(donnees["erreurs"])
-    nb_ver = len(donnees["a_verifier"])
-    a("## Synthèse")
-    a("")
-    if not donnees["est_balise"]:
-        a("Le document **n'est pas balisé** : il ne possède aucune structure "
-          "d'accessibilité. Un lecteur d'écran ne peut ni naviguer, ni "
-          "restituer correctement son contenu.")
-        a("")
-    a(f"- Erreurs certaines : **{nb_err}**")
-    a(f"- Points à vérifier (jugement humain) : **{nb_ver}**")
-    if donnees["nb_validations"]:
-        a(f"- Points validés par l'auditeur : {donnees['nb_validations']}")
-    a(f"- Marqueur d'identification PDF/UA : "
-      f"{'présent (PDF/UA-' + str(donnees['marqueur_pdfua']) + ')' if donnees['marqueur_pdfua'] else 'absent'}")
-    a("")
-
-    # Verdict veraPDF
-    v = donnees.get("verapdf")
-    if v:
-        a("## Validation veraPDF (référence officielle)")
-        a("")
-        if v["conforme"]:
-            a(f"**Conforme** au profil {v['profil']}. "
-              f"{v['regles_passees']} règles vérifiées, aucune en échec.")
+    sortie = []
+    for genre, *bloc in _plan(donnees):
+        if genre == "titre":
+            sortie.append("#" * bloc[0] + " " + _md(bloc[1]))
+        elif genre == "texte":
+            sortie.append(_md(bloc[0]))
+        elif genre == "liste":
+            sortie.append("\n".join(f"- {_md(x)}" for x in bloc[0]))
         else:
-            a(f"**Non conforme** : {v['regles_echouees']} règle(s) non "
-              f"respectée(s), {v['checks_echoues']} échec(s) au total.")
-            a("")
-            a("| Norme et clause | Règle | Occurrences |")
-            a("| --- | --- | --- |")
-            for r in v["regles"]:
-                desc = r["description"].replace("|", "/")
-                a(f"| {r['specification']} §{r['clause']} | {desc} | "
-                  f"{r['occurrences']} |")
-        a("")
-        a(f"*veraPDF {v['version']}*")
-        a("")
-    elif donnees.get("verapdf_perime"):
-        a(f"## {_TITRE_PERIME}")
-        a("")
-        a(_TEXTE_PERIME)
-        a("")
-
-    # Métadonnées
-    m = donnees["metadonnees"]
-    if m:
-        a("## Métadonnées du document")
-        a("")
-        a(f"- Titre : {m.get('titre') or '**manquant**'}")
-        a(f"- Langue : {m.get('langue') or '**manquante**'}")
-        a(f"- Auteur : {m.get('auteur') or '(non renseigné)'}")
-        a(f"- Affichage du titre dans la barre de titre : "
-          f"{'activé' if m.get('afficher_titre') else '**désactivé**'}")
-        a("")
-
-    # Structure
-    inv = donnees["inventaire"]
-    if inv:
-        a("## Structure du document")
-        a("")
-        a("| Type d'élément | Nombre |")
-        a("| --- | --- |")
-        for role, n in sorted(inv.items(), key=lambda x: -x[1]):
-            a(f"| {role} | {n} |")
-        a("")
-
-    # Erreurs certaines
-    a("## Erreurs certaines")
-    a("")
-    if not donnees["erreurs"]:
-        a("Aucune erreur certaine détectée.")
-        a("")
-    else:
-        for critere, liste in _grouper_par_critere(donnees["erreurs"]).items():
-            a(f"### {critere} — {len(liste)} occurrence(s)")
-            a("")
-            a(f"{liste[0].description}")
-            a("")
-            exemples = [p for p in liste if p.texte][:5]
-            if exemples:
-                a("Exemples d'éléments concernés :")
-                a("")
-                for p in exemples:
-                    a(f"- {p.role} : « {p.texte[:70]} »")
-                a("")
-
-    # Points à vérifier
-    a("## Points à vérifier")
-    a("")
-    if not donnees["a_verifier"]:
-        a("Aucun point en attente de vérification.")
-        a("")
-    else:
-        a("Ces points demandent le jugement d'un auditeur : la machine "
-          "signale une situation possible, mais seule une personne peut "
-          "trancher.")
-        a("")
-        for critere, liste in _grouper_par_critere(
-                donnees["a_verifier"]).items():
-            a(f"### {critere} — {len(liste)} point(s)")
-            a("")
-            for p in liste[:10]:
-                detail = f" ({p.role})" if p.role else ""
-                a(f"- {p.description}{detail}")
-            a("")
-
-    # Méthode
-    a("## Méthode et limites")
-    a("")
-    a("Cet audit combine deux sources :")
-    a("")
-    a("1. l'analyse de TagWright, qui examine la structure du document au "
-      "regard des critères WCAG 2.2 et du Protocole Matterhorn (PDF/UA) ;")
-    if v:
-        a("2. la validation par veraPDF, le validateur de référence maintenu "
-          "par les auteurs de la norme ISO 14289.")
-    a("")
-    a("Les vérifications automatiques ne couvrent pas tout. La pertinence "
-      "d'un texte alternatif, la justesse d'une hiérarchie de titres ou "
-      "l'ordre de lecture réel relèvent d'une appréciation humaine et "
-      "doivent être contrôlés manuellement.")
-    a("")
-
-    return "\n".join(L)
+            legende, entetes, lignes = bloc
+            sortie.append(f"{_md(legende)} :")
+            sortie.append("\n".join(
+                "| " + " | ".join(_md(x) for x in ligne) + " |"
+                for ligne in [entetes, ["---"] * len(entetes), *lignes]))
+    return "\n\n".join(sortie) + "\n"
 
 
-# ---------------------------------------------------------------------- HTML
+_STYLE = """
+body { font-family: system-ui, "Segoe UI", sans-serif; line-height: 1.6;
+       max-width: 70rem; margin: 2rem auto; padding: 0 1.5rem;
+       color: #1a1a1a; background: #fff; }
+h1, h2 { color: #1F3864; }
+h1 { border-bottom: 3px solid #1F3864; padding-bottom: .4rem; }
+h2 { margin-top: 2.2rem; }
+h3 { margin-top: 1.4rem; font-size: 1.05rem; }
+.defile { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+th, td { border: 1px solid #767676; padding: .5rem .7rem; text-align: left;
+         vertical-align: top; overflow-wrap: anywhere; }
+thead th { background: #1F3864; color: #fff; }
+caption { text-align: left; font-weight: bold; padding-bottom: .4rem; }
+"""
+
 
 def generer_html(donnees: dict) -> str:
-    """
-    Produit le rapport au format HTML.
-
-    Le document produit est lui-même accessible : structure de titres
-    cohérente, tableaux avec en-têtes, langue déclarée, contrastes suffisants.
-    """
+    """Le document produit est lui-même accessible."""
     e = html.escape
-
-    def tableau(entetes, lignes, legende=""):
-        out = ['<table>']
-        if legende:
-            out.append(f'<caption>{e(legende)}</caption>')
-        out.append('<thead><tr>')
-        for h in entetes:
-            out.append(f'<th scope="col">{e(h)}</th>')
-        out.append('</tr></thead><tbody>')
-        for ligne in lignes:
-            out.append('<tr>' + ''.join(
-                f'<td>{e(str(c))}</td>' for c in ligne) + '</tr>')
-        out.append('</tbody></table>')
-        return "\n".join(out)
-
-    p = []
-    a = p.append
-
-    a('<!DOCTYPE html>')
-    a('<html lang="fr">')
-    a('<head>')
-    a('<meta charset="utf-8">')
-    a('<meta name="viewport" content="width=device-width, initial-scale=1">')
-    a(f'<title>Rapport d\'audit — {e(donnees["fichier"])}</title>')
-    a('<style>')
-    a('''
-body { font-family: system-ui, "Segoe UI", sans-serif; line-height: 1.6;
-       max-width: 60rem; margin: 2rem auto; padding: 0 1.5rem; color: #1a1a1a; }
-h1 { color: #1F3864; border-bottom: 3px solid #1F3864; padding-bottom: .4rem; }
-h2 { color: #1F3864; margin-top: 2.2rem; }
-h3 { color: #333; margin-top: 1.4rem; font-size: 1.05rem; }
-table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
-th, td { border: 1px solid #999; padding: .5rem .7rem; text-align: left; }
-th { background: #1F3864; color: #fff; }
-caption { text-align: left; font-weight: bold; padding-bottom: .4rem; }
-.resume { background: #f2f5fa; border-left: 5px solid #1F3864;
-          padding: 1rem 1.2rem; margin: 1.2rem 0; }
-.erreur { color: #a10000; font-weight: bold; }
-.ok { color: #0a6b0a; font-weight: bold; }
-.note { font-size: .93rem; color: #444; }
-ul { margin: .5rem 0; }
-''')
-    a('</style>')
-    a('</head>')
-    a('<body>')
-
-    a("<h1>Rapport d'audit d'accessibilité</h1>")
-    a('<p class="note">')
-    a(f'<strong>Document :</strong> {e(donnees["fichier"])}<br>')
-    a(f'<strong>Date de l\'audit :</strong> {e(donnees["date"])}<br>')
-    a('<strong>Outil :</strong> TagWright — référentiels WCAG 2.2 et '
-      'PDF/UA (ISO 14289)')
-    a('</p>')
-
-    # Synthèse
-    nb_err = len(donnees["erreurs"])
-    nb_ver = len(donnees["a_verifier"])
-    a('<h2>Synthèse</h2>')
-    a('<div class="resume">')
-    if not donnees["est_balise"]:
-        a('<p><span class="erreur">Le document n\'est pas balisé.</span> '
-          'Il ne possède aucune structure d\'accessibilité : un lecteur '
-          'd\'écran ne peut ni naviguer, ni restituer correctement son '
-          'contenu.</p>')
-    a('<ul>')
-    classe_err = "erreur" if nb_err else "ok"
-    a(f'<li>Erreurs certaines : <span class="{classe_err}">{nb_err}</span></li>')
-    a(f'<li>Points à vérifier (jugement humain) : <strong>{nb_ver}</strong></li>')
-    if donnees["nb_validations"]:
-        a(f'<li>Points validés par l\'auditeur : {donnees["nb_validations"]}</li>')
-    marq = donnees["marqueur_pdfua"]
-    a('<li>Marqueur d\'identification PDF/UA : '
-      + (f'<span class="ok">présent (PDF/UA-{marq})</span>' if marq
-         else '<span class="erreur">absent</span>') + '</li>')
-    a('</ul>')
-    a('</div>')
-
-    # veraPDF
-    v = donnees.get("verapdf")
-    if v:
-        a('<h2>Validation veraPDF (référence officielle)</h2>')
-        if v["conforme"]:
-            a(f'<p><span class="ok">Document conforme</span> au profil '
-              f'{e(v["profil"])}. {v["regles_passees"]} règles vérifiées, '
-              f'aucune en échec.</p>')
+    corps = []
+    for genre, *bloc in _plan(donnees):
+        if genre == "titre":
+            corps.append(f"<h{bloc[0]}>{e(bloc[1])}</h{bloc[0]}>")
+        elif genre == "texte":
+            corps.append(f"<p>{e(bloc[0])}</p>")
+        elif genre == "liste":
+            corps.append("<ul>" + "".join(
+                f"<li>{e(x)}</li>" for x in bloc[0]) + "</ul>")
         else:
-            a(f'<p><span class="erreur">Document non conforme</span> : '
-              f'{v["regles_echouees"]} règle(s) non respectée(s), '
-              f'{v["checks_echoues"]} échec(s) au total.</p>')
-            lignes = [
-                (f'{r["specification"]} §{r["clause"]}', r["description"],
-                 r["occurrences"])
-                for r in v["regles"]
-            ]
-            a(tableau(["Norme et clause", "Règle", "Occurrences"], lignes,
-                      "Règles PDF/UA non respectées"))
-        a(f'<p class="note">veraPDF {e(v["version"])}</p>')
-    elif donnees.get("verapdf_perime"):
-        a(f'<h2>{e(_TITRE_PERIME)}</h2>')
-        a(f'<p>{e(_TEXTE_PERIME)}</p>')
+            legende, entetes, lignes = bloc
+            corps.append(
+                f'<table><caption>{e(legende)}</caption><thead><tr>'
+                + "".join(f'<th scope="col">{e(x)}</th>' for x in entetes)
+                + "</tr></thead><tbody>"
+                + "\n".join(
+                    f'<tr><th scope="row">{e(str(ligne[0]))}</th>'
+                    + "".join(f"<td>{e(str(x))}</td>" for x in ligne[1:])
+                    + "</tr>" for ligne in lignes)
+                + "</tbody></table>")
+    titre = e(f"Rapport d'audit : {donnees['fichier']}")
+    return ('<!DOCTYPE html>\n<html lang="fr">\n<head>\n'
+            '<meta charset="utf-8">\n<meta name="viewport" '
+            'content="width=device-width, initial-scale=1">\n'
+            f"<title>{titre}</title>\n<style>{_STYLE}</style>\n</head>\n"
+            "<body>\n<main>\n" + "\n".join(corps)
+            + "\n</main>\n</body>\n</html>\n")
 
-    # Métadonnées
-    m = donnees["metadonnees"]
-    if m:
-        a('<h2>Métadonnées du document</h2>')
-        proprietes = [
-            ("Titre", m.get("titre") or "manquant"),
-            ("Langue", m.get("langue") or "manquante"),
-            ("Auteur", m.get("auteur") or "non renseigné"),
-            ("Affichage du titre dans la barre de titre",
-             "activé" if m.get("afficher_titre") else "désactivé"),
-        ]
-        a(tableau(["Élément", "Valeur"], proprietes, "Métadonnées"))
 
-    # Structure
-    inv = donnees["inventaire"]
-    if inv:
-        a('<h2>Structure du document</h2>')
-        lignes = sorted(inv.items(), key=lambda x: -x[1])
-        a(tableau(["Type d'élément", "Nombre"], lignes,
-                  "Inventaire des éléments de structure"))
+def _cellule(valeur) -> str:
+    """Un tableur exécuterait un texte qui commence comme une formule."""
+    texte = " ".join(str(valeur).split())
+    return "'" + texte if texte[:1] in ("=", "+", "-", "@") else texte
 
-    # Erreurs
-    a('<h2>Erreurs certaines</h2>')
-    if not donnees["erreurs"]:
-        a('<p class="ok">Aucune erreur certaine détectée.</p>')
-    else:
-        for critere, liste in _grouper_par_critere(donnees["erreurs"]).items():
-            a(f'<h3>{e(critere)} — {len(liste)} occurrence(s)</h3>')
-            a(f'<p>{e(liste[0].description)}</p>')
-            exemples = [x for x in liste if x.texte][:5]
-            if exemples:
-                a('<p>Exemples d\'éléments concernés :</p><ul>')
-                for x in exemples:
-                    a(f'<li>{e(x.role)} : « {e(x.texte[:70])} »</li>')
-                a('</ul>')
 
-    # À vérifier
-    a('<h2>Points à vérifier</h2>')
-    if not donnees["a_verifier"]:
-        a('<p>Aucun point en attente de vérification.</p>')
-    else:
-        a('<p>Ces points demandent le jugement d\'un auditeur : la machine '
-          'signale une situation possible, mais seule une personne peut '
-          'trancher.</p>')
-        for critere, liste in _grouper_par_critere(
-                donnees["a_verifier"]).items():
-            a(f'<h3>{e(critere)} — {len(liste)} point(s)</h3>')
-            a('<ul>')
-            for x in liste[:10]:
-                detail = f" ({e(x.role)})" if x.role else ""
-                a(f'<li>{e(x.description)}{detail}</li>')
-            a('</ul>')
+def generer_csv(donnees: dict) -> str:
+    tampon = io.StringIO()
+    ecrivain = csv.writer(tampon, delimiter=";", lineterminator="\r\n")
+    ecrivain.writerow(["Genre", "Identifiant", "État", "Priorité",
+                       "Références", "Page", "Élément", "Description",
+                       "Correction ou justification", "Source"])
+    for p in donnees["erreurs"] + donnees["a_verifier"]:
+        ecrivain.writerow([_cellule(x) for x in (
+            "Problème", p.regle,
+            regles.NON_CONFORME if p.categorie == ERREUR
+            else regles.A_JUGER,
+            regles.PRIORITES[p.priorite], p.critere,
+            "" if p.page is None else p.page + 1,
+            f"{p.role} {p.texte}".strip(), p.description, p.correction,
+            p.source)])
+    for x in donnees["criteres"]:
+        ecrivain.writerow([_cellule(v) for v in (
+            "Critère", x.id, x.etat, "", x.references, "", "", x.texte,
+            _justification(x),
+            "Auditeur" if x.raison == "jugé par l'auditeur"
+            else "TagWright")])
+    return tampon.getvalue()
 
-    # Méthode
-    a('<h2>Méthode et limites</h2>')
-    a('<p>Cet audit combine deux sources :</p><ol>')
-    a('<li>l\'analyse de TagWright, qui examine la structure du document au '
-      'regard des critères WCAG 2.2 et du Protocole Matterhorn (PDF/UA) ;</li>')
-    if v:
-        a('<li>la validation par veraPDF, le validateur de référence maintenu '
-          'par les auteurs de la norme ISO 14289.</li>')
-    a('</ol>')
-    a('<p>Les vérifications automatiques ne couvrent pas tout. La pertinence '
-      'd\'un texte alternatif, la justesse d\'une hiérarchie de titres ou '
-      'l\'ordre de lecture réel relèvent d\'une appréciation humaine et '
-      'doivent être contrôlés manuellement.</p>')
 
-    a('</body>')
-    a('</html>')
-    return "\n".join(p)
+def generer_json(donnees: dict) -> str:
+    def probleme(p):
+        return {"regle": p.regle, "priorite": regles.PRIORITES[p.priorite],
+                "references": p.critere, "description": p.description,
+                "page": None if p.page is None else p.page + 1,
+                "element": p.role, "texte": p.texte,
+                "correction": p.correction, "source": p.source}
+
+    sortie = {k: donnees[k] for k in (
+        "fichier", "pages", "empreinte", "modifie", "date", "auditeur",
+        "est_balise", "inventaire", "metadonnees", "marqueur_pdfua", "taux",
+        "verapdf", "verapdf_perime", "historique")}
+    sortie = {"format": "tagwright-audit-1", **sortie}
+    sortie["couverture"] = vars(donnees["couverture"])
+    sortie["erreurs"] = [probleme(p) for p in donnees["erreurs"]]
+    sortie["a_verifier"] = [probleme(p) for p in donnees["a_verifier"]]
+    sortie["controles"] = [
+        {"regle": r.regle.id, "titre": r.regle.titre, "etat": r.etat,
+         "raison": r.raison, "wcag": r.regle.wcag,
+         "matterhorn": r.regle.matterhorn} for r in donnees["resultats"]]
+    sortie["criteres"] = [
+        {"id": x.id, "niveau": x.niveau, "texte": x.texte, "wcag": x.wcag,
+         "en301549": x.en301549, "etat": x.etat, "raison": x.raison,
+         "jugement": x.jugement or None} for x in donnees["criteres"]]
+    source = grille.referentiel()
+    sortie["referentiel"] = {k: source[k] for k in (
+        "titre", "editeur", "licence", "source")}
+    return json.dumps(sortie, ensure_ascii=False, indent=2)
 
 
 def enregistrer(donnees: dict, chemin: str) -> str:
-    """
-    Écrit le rapport à l'emplacement voulu. Le format est déduit de
-    l'extension (.md ou .html). Renvoie le chemin écrit.
-    """
+    """Écrit le rapport. Le format est déduit de l'extension."""
     ext = os.path.splitext(chemin)[1].lower()
-    contenu = generer_html(donnees) if ext in (".html", ".htm") \
-        else generer_markdown(donnees)
-    with open(chemin, "w", encoding="utf-8") as f:
-        f.write(contenu)
+    generer = {".html": generer_html, ".htm": generer_html,
+               ".csv": generer_csv, ".json": generer_json,
+               }.get(ext, generer_markdown)
+    # La marque d'ordre des octets fait reconnaître les accents par Excel.
+    with open(chemin, "w", encoding="utf-8-sig" if ext == ".csv" else "utf-8",
+              newline="") as f:
+        f.write(generer(donnees))
     return chemin

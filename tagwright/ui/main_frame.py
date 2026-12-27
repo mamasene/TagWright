@@ -11,6 +11,7 @@ import wx
 
 from .. import __version__
 from ..core.document import Document, DocumentError
+from ..core import reglages
 from ..core.structure import lire_structure
 from .tag_tree_panel import TagTreePanel
 from .properties_panel import PropertiesPanel
@@ -48,6 +49,7 @@ class MainFrame(wx.Frame):
             size=(1100, 760),
         )
         self.doc = Document()
+        self.doc.validations.auditeur = reglages.lire("auditeur", "") or ""
         self._modifie = False
         self._rapport = None
 
@@ -192,8 +194,8 @@ class MainFrame(wx.Frame):
 
         # Onglet 3 : Audit
         self.audit_panel = AuditPanel(
-            self.notebook, on_aller_au_noeud=self._aller_au_noeud
-        )
+            self.notebook, on_aller_au_noeud=self._aller_au_noeud,
+            on_juger=self._sur_jugement)
         self.notebook.AddPage(self.audit_panel, "Audit")
 
         # Onglet 4 : Validation PDF/UA (veraPDF)
@@ -203,6 +205,8 @@ class MainFrame(wx.Frame):
             get_rapport_structure=lambda: self._rapport,
             on_aller_au_noeud=self._aller_au_noeud,
             numeros_fiables=self._numeros_verapdf_fiables,
+            on_validation=self._sur_validation_verapdf,
+            verdict_actuel=self._verdict_actuel,
         )
         self.notebook.AddPage(self.verapdf_panel, "Validation PDF/UA")
 
@@ -268,18 +272,79 @@ class MainFrame(wx.Frame):
             f"{self.doc.nombre_pages} page(s) — {nb} problème(s) à traiter"
         )
         announce(f"PDF ouvert. {_a_traiter(nb)}.")
+        if self.doc.validations.fichier_modifie:
+            wx.MessageBox(
+                "Ce PDF a changé depuis vos derniers jugements. Ils sont "
+                "conservés, mais marqués « à revoir » : ils ne comptent plus "
+                "tant que vous ne les avez pas confirmés.",
+                "Jugements à revoir", wx.OK | wx.ICON_INFORMATION)
 
     def _analyser_et_charger(self):
         """Lit la structure du PDF ouvert et remplit arbre + audit."""
         try:
-            textes = executer_avec_attente(
-                self, "Lecture du texte des pages…", self.doc.textes)
+            analyse = executer_avec_attente(
+                self, "Lecture du contenu des pages…", self.doc.analyse)
+            textes = self.doc.textes()
         except Exception:
-            textes = {}       # l'arbre reste utilisable, sans le texte
+            # L'arbre reste utilisable, sans le texte. Les règles qui lisent
+            # les pages s'afficheront « non testées ».
+            analyse, textes = None, {}
         self._rapport = lire_structure(
-            self.doc._pdf, self.doc.validations, textes)
+            self.doc._pdf, self.doc.validations, textes, analyse,
+            self._verdict_actuel())
         self.tree_panel.charger_rapport(self._rapport)
-        self.audit_panel.charger_rapport(self._rapport)
+        self._charger_audit()
+
+    def _charger_audit(self):
+        self.audit_panel.charger_rapport(self._rapport, self.doc.validations)
+
+    def _verdict_actuel(self):
+        """Le verdict veraPDF s'il vaut pour l'état actuel, sinon None."""
+        from ..core.verapdf import verdict_a_jour
+        rap = self.verapdf_panel._dernier_rapport
+        return rap if verdict_a_jour(rap, self.doc.chemin, self._modifie) \
+            else None
+
+    def _recalculer_audit(self):
+        """Refait l'audit sans reconstruire l'arbre affiché."""
+        from ..core.structure import recalculer_rapport
+        if self._rapport is None:
+            return
+        recalculer_rapport(self._rapport, self.doc._pdf, self.doc.validations,
+                           self._verdict_actuel())
+        self.tree_panel.rafraichir_tout(self._rapport)
+        self._charger_audit()
+
+    def _sur_validation_verapdf(self):
+        """veraPDF vient de répondre : ses échecs rejoignent l'audit."""
+        self._recalculer_audit()
+
+    def _sur_jugement(self, cle, question, details):
+        """L'auditeur se prononce sur un critère, ou sur tout le document."""
+        from .jugement_dialog import JugementDialog
+        validations = self.doc.validations
+        with JugementDialog(self, question, details,
+                            validations.jugement(cle),
+                            validations.auditeur) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            verdict, commentaire, auditeur = dlg.resultat()
+        if auditeur != validations.auditeur:
+            validations.auditeur = auditeur
+            reglages.ecrire("auditeur", auditeur)
+        validations.juger(cle, verdict, commentaire)
+        self._enregistrer_jugements()
+        self._recalculer_audit()
+        self.audit_panel.liste.SetFocus()
+
+    def _enregistrer_jugements(self):
+        try:
+            self.doc.enregistrer_validations()
+        except OSError as e:
+            wx.MessageBox(
+                f"Votre jugement n'a pas pu être enregistré à côté du PDF : "
+                f"{e}\n\nIl reste valable tant que le document est ouvert.",
+                "Jugement non enregistré", wx.OK | wx.ICON_WARNING)
 
     def _recharger_rapport_apres_sauvegarde(self):
         """
@@ -306,7 +371,9 @@ class MainFrame(wx.Frame):
             self, "Exporter le rapport d'audit",
             defaultFile=f"{base}-audit.html",
             wildcard=("Page web accessible (*.html)|*.html|"
-                      "Texte Markdown (*.md)|*.md"),
+                      "Texte Markdown (*.md)|*.md|"
+                      "Tableur, une ligne par problème (*.csv)|*.csv|"
+                      "Données complètes (*.json)|*.json"),
             style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
         ) as dlg:
             if dlg.ShowModal() == wx.ID_CANCEL:
@@ -334,7 +401,8 @@ class MainFrame(wx.Frame):
         wx.MessageBox(
             f"Rapport enregistré :\n{chemin}\n\n"
             f"Il récapitule {nb_err} erreur(s) certaine(s) et {nb_ver} "
-            f"point(s) à vérifier"
+            f"point(s) à vérifier. {donnees['couverture'].a_juger} critère(s) "
+            "attendent encore votre jugement"
             + (", ainsi que le verdict veraPDF" if donnees["verapdf"] else "")
             + "."
             + ("\n\nLe verdict veraPDF n'est PAS inclus : il ne porte pas "
@@ -808,19 +876,11 @@ class MainFrame(wx.Frame):
 
     def _sur_validation(self, noeud, valide, rafraichir=True):
         """L'auditeur coche/décoche « validé » sur un élément."""
-        from ..core.structure import recalculer_rapport
         self.doc.validations.definir(noeud, valide)
-        try:
-            self.doc.enregistrer_validations()
-        except Exception:
-            pass
+        self._enregistrer_jugements()
         if not rafraichir:
             return  # l'appelant (ex. Appliquer) fera le rafraîchissement
-        if self._rapport is not None:
-            recalculer_rapport(self._rapport, self.doc._pdf,
-                               self.doc.validations)
-            self.audit_panel.charger_rapport(self._rapport)
-            self.tree_panel.rafraichir_tout(self._rapport)
+        self._recalculer_audit()
         # Réafficher les propriétés pour refléter l'état validé (la case reste
         # visible tant que l'élément est validé, pour pouvoir décocher).
         self.props_panel.afficher(noeud, est_valide=valide)
@@ -837,25 +897,13 @@ class MainFrame(wx.Frame):
         désynchroniser l'arbre affiché et l'audit), puis on rafraîchit
         l'affichage du nœud, l'audit et les compteurs.
         """
-        from ..core.structure import recalculer_rapport
         self._marquer_modifie()
-
-        # Recalcule tout le rapport sur place : les nœuds que l'arbre wx
-        # affiche sont les MÊMES objets, donc tout reste cohérent.
-        if self._rapport is not None:
-            recalculer_rapport(self._rapport, self.doc._pdf,
-                               self.doc.validations)
-
-        # Rafraîchir TOUT l'arbre : une édition (ex. changement de rôle d'un
-        # titre) peut modifier les problèmes de plusieurs nœuds via la
-        # hiérarchie, pas seulement le nœud édité.
-        self.tree_panel.rafraichir_tout(self._rapport)
+        # TOUT l'arbre : changer le rôle d'un titre peut modifier les problèmes
+        # des titres voisins.
+        self._recalculer_audit()
         # Rafraîchir aussi la zone propriétés (problèmes + état validé).
         self.props_panel.afficher(
             noeud, est_valide=self.doc.validations.est_valide(noeud))
-        # Recharger l'audit depuis le rapport recalculé.
-        self.audit_panel.charger_rapport(self._rapport)
-
         nb = len(self._rapport.a_traiter) if self._rapport else 0
         self.SetStatusText(f"Modifié. {nb} problème(s) à traiter.")
         announce(f"Appliqué. {_a_traiter(nb)}.")

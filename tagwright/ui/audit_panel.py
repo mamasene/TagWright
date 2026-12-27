@@ -1,110 +1,238 @@
 """
-Panneau « Audit » : liste les constats d'accessibilité, en deux groupes.
+Panneau « Audit », en trois vues :
+  - les problèmes à traiter, du plus grave au moins grave ;
+  - les critères que seul l'auditeur peut juger ;
+  - tous les contrôles, y compris ce qui est conforme ou non testé.
 
-Référentiel WCAG 2.2 AA + PDF/UA. Les constats sont séparés :
-  - ERREURS SÛRES : défauts certains (la machine en est sûre).
-  - À VÉRIFIER : points qui demandent le jugement d'un auditeur humain.
-
-Une wx.ListCtrl en mode rapport (nativement accessible NVDA). Une colonne
-« Catégorie » distingue les deux. Entrée sur une ligne reliée à un élément
-renvoie au nœud dans l'arbre.
+Une seule liste, dont une liste déroulante change le contenu. Le détail de la
+ligne choisie est dans un champ de texte, juste après la liste.
 """
 
 import wx
+
+from ..core import grille, regles
+from ..core.structure import ERREUR
 from .a11y import indiquer, set_accessible_name
-from ..core.structure import ERREUR, A_VERIFIER
+
+PROBLEMES, CRITERES, TOUT = range(3)
 
 
 class AuditPanel(wx.Panel):
 
-    def __init__(self, parent, on_aller_au_noeud=None):
+    def __init__(self, parent, on_aller_au_noeud=None, on_juger=None):
         super().__init__(parent)
         self._on_aller_au_noeud = on_aller_au_noeud
+        self._on_juger = on_juger
         self._problemes = []
+        self._criteres = []
+        self._resultats = []
+        self._entrees = []        # objets affichés, dans l'ordre des lignes
 
-        sizer = wx.BoxSizer(wx.VERTICAL)
-
+        s = wx.BoxSizer(wx.VERTICAL)
         self.resume = wx.StaticText(
-            self, label="Ouvrez un PDF pour lancer l'analyse."
-        )
-        f = self.resume.GetFont(); f.MakeBold(); self.resume.SetFont(f)
-        sizer.Add(self.resume, 0, wx.ALL, 6)
+            self, label="Ouvrez un PDF pour lancer l'analyse.")
+        f = self.resume.GetFont()
+        f.MakeBold()
+        self.resume.SetFont(f)
+        s.Add(self.resume, 0, wx.ALL, 6)
+        self.couverture = wx.StaticText(self, label="")
+        s.Add(self.couverture, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
-        rappel = wx.StaticText(
-            self,
-            label="Référentiel : WCAG 2.2 AA et PDF/UA. Les « erreurs "
-                  "sûres » sont certaines ; les « à vérifier » demandent "
-                  "votre jugement.",
-        )
-        sizer.Add(rappel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        ligne = wx.BoxSizer(wx.HORIZONTAL)
+        ligne.Add(wx.StaticText(self, label="A&fficher :"), 0,
+                  wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        self.vue = wx.Choice(self, choices=["", "", ""])
+        set_accessible_name(self.vue, "Afficher")
+        self.vue.Bind(wx.EVT_CHOICE, lambda _e: self._remplir())
+        ligne.Add(self.vue, 1)
+        s.Add(ligne, 0, wx.EXPAND | wx.ALL, 6)
 
         self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
-        self.liste.InsertColumn(0, "Catégorie", width=130)
-        self.liste.InsertColumn(1, "Critère", width=220)
-        self.liste.InsertColumn(2, "Description", width=420)
-        self.liste.InsertColumn(3, "Élément", width=180)
-        set_accessible_name(self.liste, "Liste des constats d'accessibilité")
-        sizer.Add(self.liste, 1, wx.EXPAND | wx.ALL, 6)
+        for i, (titre, largeur) in enumerate((
+                ("État", 120), ("Description", 460), ("Élément", 200),
+                ("Référence", 220))):
+            self.liste.InsertColumn(i, titre, width=largeur)
+        set_accessible_name(self.liste, "Résultats de l'audit")
+        s.Add(self.liste, 2, wx.EXPAND | wx.ALL, 6)
 
-        aide = wx.StaticText(
-            self,
-            label="Entrée sur un constat : aller à l'élément concerné.",
-        )
-        sizer.Add(aide, 0, wx.ALL, 6)
+        s.Add(wx.StaticText(self, label="&Détail :"), 0, wx.LEFT, 6)
+        self.detail = wx.TextCtrl(
+            self, style=wx.TE_MULTILINE | wx.TE_READONLY)
+        set_accessible_name(self.detail, "Détail de la ligne choisie")
+        s.Add(self.detail, 1, wx.EXPAND | wx.ALL, 6)
 
-        self.SetSizer(sizer)
-        self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self._on_active)
+        self.bouton = wx.Button(self, label="Entrée")
+        self.bouton.Bind(wx.EVT_BUTTON, lambda _e: self._agir())
+        s.Add(self.bouton, 0, wx.ALL, 6)
+        self.SetSizer(s)
 
-    def charger_rapport(self, rapport):
+        self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
+        self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._agir())
+        self._titrer_vues()
+        self.vue.SetSelection(PROBLEMES)
+        self._montrer_detail(None)
+
+    # ----------------------------------------------------------- contenu
+    def charger_rapport(self, rapport, validations=None):
+        self._resultats = list(getattr(rapport, "resultats", []))
+        # Du plus grave au moins grave ; les certitudes d'abord.
+        self._problemes = sorted(
+            rapport.problemes,
+            key=lambda p: (p.categorie != ERREUR, p.priorite))
+        self._criteres = grille.evaluer(rapport, validations) \
+            if self._resultats else []
+        if not self._resultats:
+            self.resume.SetLabel("Ouvrez un PDF pour lancer l'analyse.")
+            self.couverture.SetLabel("")
+        else:
+            certaines = sum(1 for p in self._problemes
+                            if p.categorie == ERREUR)
+            nb = len(self._problemes)
+            self.resume.SetLabel(
+                f"{nb} problème(s) à traiter ({certaines} erreur(s) "
+                f"certaine(s), {nb - certaines} à vérifier)." if nb else
+                "Aucun problème détecté par les contrôles effectués.")
+            self.couverture.SetLabel(
+                grille.couverture(rapport, self._criteres).phrase)
+        self._titrer_vues()
+        self._remplir(garder=True)
+        self.Layout()
+
+    def _titrer_vues(self):
+        a_juger = sum(1 for c in self._criteres if c.a_juger)
+        for i, texte in enumerate((
+                f"Problèmes à traiter ({len(self._problemes)})",
+                f"Critères à juger ({a_juger} sur {len(self._criteres)})",
+                f"Tous les contrôles automatiques ({len(self._resultats)})")):
+            if self.vue.GetString(i) != texte:
+                choisi = self.vue.GetSelection()
+                self.vue.SetString(i, texte)
+                self.vue.SetSelection(choisi)
+
+    def _remplir(self, garder=False):
+        vue = self.vue.GetSelection()
+        place = self.liste.GetFirstSelected() if garder else 0
+        cle = getattr(self._choisi(), "cle", None) if garder else None
+        if vue == CRITERES:
+            # Ce qui reste à faire d'abord, puis le reste dans l'ordre.
+            self._entrees = sorted(self._criteres,
+                                   key=lambda c: not c.a_juger)
+        elif vue == TOUT:
+            self._entrees = list(self._resultats)
+        else:
+            self._entrees = list(self._problemes)
+        self.liste.Freeze()
         self.liste.DeleteAllItems()
-        # On ordonne : erreurs sûres d'abord, puis à vérifier.
-        erreurs = [p for p in rapport.problemes if p.categorie == ERREUR]
-        verifs = [p for p in rapport.problemes if p.categorie == A_VERIFIER]
-        self._problemes = erreurs + verifs
-
-        if not self._problemes:
-            if getattr(rapport, "est_balise", False):
-                self.resume.SetLabel(
-                    "Aucun problème détecté automatiquement. "
-                    "Une vérification humaine reste recommandée."
-                )
-            else:
-                self.resume.SetLabel("Ouvrez un PDF pour lancer l'analyse.")
+        for i, entree in enumerate(self._entrees):
+            for colonne, texte in enumerate(self._colonnes(entree)):
+                if colonne == 0:
+                    self.liste.InsertItem(i, texte)
+                else:
+                    self.liste.SetItem(i, colonne, texte)
+        self.liste.Thaw()
+        if not self._entrees:
+            self._montrer_detail(None)
             return
+        # Un critère jugé descend dans la liste : on reste à la même place,
+        # qui est désormais celle du critère suivant à juger.
+        if vue == CRITERES and cle:
+            suivant = self._entrees[min(max(place, 0),
+                                        len(self._entrees) - 1)]
+            if not suivant.a_juger:
+                place = next((i for i, c in enumerate(self._entrees)
+                              if c.cle == cle), place)
+        self._choisir(place)
 
-        self.resume.SetLabel(
-            f"{len(erreurs) + len(verifs)} problème(s) à traiter "
-            f"({len(erreurs)} erreur(s) sûre(s), "
-            f"{len(verifs)} à vérifier)."
-        )
+    def _choisir(self, place):
+        place = min(max(place, 0), len(self._entrees) - 1)
+        self.liste.Select(place)
+        self.liste.Focus(place)
+        self._montrer_detail(self._entrees[place])
 
-        for i, p in enumerate(self._problemes):
-            cat = "Erreur sûre" if p.categorie == ERREUR else "À vérifier"
-            self.liste.InsertItem(i, cat)
-            self.liste.SetItem(i, 1, p.critere)
-            self.liste.SetItem(i, 2, p.description)
-            extrait = (p.texte[:26] + "…") if len(p.texte) > 26 else p.texte
-            etiquette = p.role + (f" — {extrait}" if extrait else "")
-            self.liste.SetItem(i, 3, etiquette)
-            self.liste.SetItemData(i, i)
-            if p.categorie == ERREUR:
-                self.liste.SetItemTextColour(i, wx.Colour(180, 0, 0))
+    def _choisi(self):
+        i = self.liste.GetFirstSelected()
+        return self._entrees[i] if 0 <= i < len(self._entrees) else None
+
+    @staticmethod
+    def _colonnes(x):
+        if isinstance(x, grille.Ligne):
+            return (x.etat.capitalize(), f"{x.id} : {x.texte}", x.theme,
+                    x.references)
+        if isinstance(x, regles.Resultat):
+            return (x.etat.capitalize(), x.regle.titre,
+                    x.raison or (f"{len(x.constats)} constat(s)"
+                                 if x.constats else ""),
+                    f"{x.regle.id}, {x.regle.references}")
+        etat = "Erreur certaine" if x.categorie == ERREUR else "À vérifier"
+        extrait = x.texte[:40] + ("…" if len(x.texte) > 40 else "")
+        element = " — ".join(b for b in (
+            f"Page {x.page + 1}" if x.page is not None else "", x.role,
+            extrait) if b)
+        return etat, x.description, element, x.critere
+
+    def _montrer_detail(self, x):
+        self.bouton.Enable(x is not None and self._action(x) is not None)
+        if x is None:
+            self.detail.SetValue("")
+            self.bouton.SetLabel("Aller à l'élément")
+            return
+        action = self._action(x)
+        self.bouton.SetLabel({"juger": "Donner mon &jugement…",
+                              }.get(action, "Aller à l'élémen&t"))
+        self.bouton.SetSize(self.bouton.GetBestSize())
+        lignes = [t for t in self._colonnes(x) if t]
+        if isinstance(x, grille.Ligne):
+            if x.raison:
+                lignes.append(f"Justification : {x.raison}")
+            if x.jugement.get("commentaire"):
+                lignes.append(f"Commentaire : {x.jugement['commentaire']}")
+        elif isinstance(x, regles.Resultat):
+            lignes += [c.description for c in x.constats[:20]]
+            if x.regle.correction and x.constats:
+                lignes.append(f"Correction : {x.regle.correction}")
+        else:
+            lignes.append(f"Priorité : {regles.PRIORITES[x.priorite]}")
+            if x.correction:
+                lignes.append(f"Correction : {x.correction}")
+            lignes.append(f"Source : {x.source}, règle {x.regle}")
+        self.detail.SetValue("\n".join(lignes))
+
+    # ----------------------------------------------------------- actions
+    @staticmethod
+    def _action(x):
+        """Ce que fait Entrée : "juger", "aller", ou rien."""
+        if isinstance(x, grille.Ligne):
+            prouve = x.raison.startswith("défaut prouvé")
+            return None if prouve else "juger"
+        if isinstance(x, regles.Resultat):
+            return None
+        if x._noeud is not None:
+            return "aller"
+        return None if x.categorie == ERREUR else "juger"
+
+    def _sur_selection(self, event):
+        i = event.GetIndex()
+        if 0 <= i < len(self._entrees):
+            self._montrer_detail(self._entrees[i])
+
+    def _agir(self):
+        x = self._choisi()
+        if x is None:
+            return
+        action = self._action(x)
+        if action == "aller" and self._on_aller_au_noeud:
+            self._on_aller_au_noeud(x._noeud)
+        elif action == "juger" and self._on_juger:
+            if isinstance(x, grille.Ligne):
+                self._on_juger(x.cle, f"{x.id} : {x.texte}", x.raison)
             else:
-                self.liste.SetItemTextColour(i, wx.Colour(150, 90, 0))
-
-    def _on_active(self, event):
-        index = event.GetIndex()
-        if 0 <= index < len(self._problemes):
-            p = self._problemes[index]
-            noeud = getattr(p, "_noeud", None)
-            if self._on_aller_au_noeud and noeud is not None:
-                self._on_aller_au_noeud(noeud)
-            else:
-                indiquer(f"{p.critere} : {p.description}")
+                self._on_juger(f"regle:{x.regle}", x.description, "")
+        else:
+            # Rien à ouvrir : la correction est dans le détail.
+            self.detail.SetFocus()
 
     def focus_liste(self):
         self.liste.SetFocus()
-        if self.liste.GetItemCount() > 0:
-            self.liste.Focus(0)
-            self.liste.Select(0)
-        indiquer("Liste des constats d'accessibilité")
+        if self._entrees:
+            self._choisir(self.liste.GetFirstSelected())
+        indiquer("Résultats de l'audit")

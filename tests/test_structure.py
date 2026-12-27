@@ -67,7 +67,7 @@ def test_langue_absente_est_erreur():
 
 def test_titre_absent_est_erreur():
     rap = lire_structure(_pdf_balise(avec_titre=False))
-    titres = [p for p in rap.erreurs if "2.4.2" in p.critere]
+    titres = [p for p in rap.erreurs if p.regle == "DOC-04"]
     assert len(titres) == 1
 
 

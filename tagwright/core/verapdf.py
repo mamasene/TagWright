@@ -463,3 +463,23 @@ def objgen_depuis_contexte(contexte: str):
         num, gen = matches[-1]
         return (int(num), int(gen))
     return None
+
+
+def marqueur_permis(rapport, a_jour: bool) -> tuple:
+    """
+    (vrai ou faux, explication). Le marqueur PDF/UA déclare la conformité : il
+    n'est permis que si veraPDF, sur la version actuelle, ne relève plus que
+    l'absence de ce marqueur (clause 5).
+    """
+    if rapport is None or not a_jour:
+        return False, ("Il faut d'abord un verdict veraPDF sur la version "
+                       "actuelle du document. Enregistrez, puis lancez la "
+                       "validation.")
+    if rapport.conforme:
+        return False, "Le document porte déjà ce marqueur et il est conforme."
+    autres = [r for r in rapport.regles if r.clause != "5"]
+    if autres or not rapport.regles:
+        return False, (f"veraPDF signale encore {len(autres)} autre(s) "
+                       "règle(s) non respectée(s). Le document affirmerait une "
+                       "conformité qu'il n'a pas.")
+    return True, "veraPDF ne relève plus que l'absence du marqueur."

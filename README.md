@@ -2,7 +2,7 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : 0.2.0, en développement.** Gardez toujours une copie de vos
+**Version actuelle : 0.3.0, en développement.** Gardez toujours une copie de vos
 documents.
 
 > **Balisage automatique : expérimental.** TagWright compare le texte, sa
@@ -10,11 +10,11 @@ documents.
 > contrôle protège l'apparence du document ; il ne dit pas si les titres et les
 > paragraphes proposés sont justes. Relisez toujours l'arbre obtenu.
 
-**Ce que l'audit couvre.** L'onglet Audit ne contrôle que quelques points :
-présence du balisage, langue, titre du document, textes alternatifs manquants,
-hiérarchie des titres, présence d'en-têtes de tableau et présence de liens.
-« Aucun problème détecté » ne veut donc **pas** dire que le document est
-accessible. Complétez par veraPDF et par une vérification humaine.
+**Ce que l'audit couvre.** TagWright applique 36 contrôles automatiques et
+présente les 46 critères du référentiel RAPDF 1.1, dont la plupart demandent
+votre jugement. Il dit toujours ce qui n'a pas été contrôlé. Il ne mesure pas les
+contrastes et ne juge pas l'ordre de lecture. La liste des règles et leur
+fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 
 ---
 
@@ -34,16 +34,23 @@ et l'option « afficher le titre plutôt que le nom de fichier ».
 - le panneau de propriétés (lecture seule) montre le rôle, le libellé,
   le texte alternatif et la liste des problèmes du nœud sélectionné.
 
-**Onglet Audit** (nouveau) — la liste de tous les problèmes détectés :
-- résumé (nombre d'erreurs / d'avertissements) ;
-- une ligne par problème : gravité, critère WCAG, description, élément ;
-- **Entrée sur une ligne** bascule vers l'onglet Structure et sélectionne
-  l'élément concerné dans l'arbre.
+**Onglet Audit** : une liste, et trois vues au choix dans « Afficher » :
+- **Problèmes à traiter**, du plus grave au moins grave. Entrée va à l'élément
+  dans l'arbre. Les échecs de veraPDF s'y ajoutent après une validation, sans
+  répéter ce que TagWright a déjà signalé ;
+- **Critères à juger** : les critères du RAPDF 1.1. Entrée ouvre une boîte où
+  vous donnez votre verdict, un commentaire et, si vous voulez, votre nom ;
+- **Tous les contrôles automatiques**, avec leur état : conforme, non conforme,
+  à vérifier, non applicable ou non testé.
+
+Sous la liste, le champ « Détail » donne l'explication et la correction
+conseillée. Sous le résumé, une phrase dit combien de contrôles ont été faits et
+combien de critères attendent votre jugement.
 
 ### Référentiel et catégories de constats
 
 TagWright s'appuie sur **WCAG 2.2 niveau AA**, **PDF/UA (ISO 14289)** et le
-**Protocole Matterhorn**, dont il ne contrôle encore qu'une petite partie.
+**Protocole Matterhorn 1.1**, dont il ne contrôle qu'une partie.
 C'est la cible actuelle : WCAG 2.2 est la recommandation W3C en vigueur
 (et norme ISO/IEC 40500:2025). WCAG 3.0 n'est encore qu'un brouillon de
 travail ; viser 2.2 AA prépare directement la future 3.0.
@@ -53,11 +60,10 @@ prétend pas trancher ce qui relève de l'expertise humaine :
 
 - **Erreurs sûres** : défauts certains, détectés sans ambiguïté.
   Exemples : document non balisé, figure sans aucun texte alternatif,
-  langue ou titre absents, tableau sans cellule d'en-tête.
+  langue ou titre absents, saut de niveau de titre, lien non balisé.
 - **À vérifier** : points repérés qui demandent VOTRE jugement d'auditeur.
-  Exemples : un texte alternatif existe mais est-il pertinent ? la
-  hiérarchie des titres est-elle logique ? les intitulés de liens
-  décrivent-ils leur destination ?
+  Exemples : un texte alternatif qui ressemble à un nom de fichier, un lien
+  « cliquez ici », une page qui semble numérisée.
 
 Cas important : un PDF **non balisé** (souvent issu d'une conversion
 HTML/Word qui a perdu la sémantique) est signalé comme l'erreur la plus
@@ -100,18 +106,19 @@ problèmes (plus d'étape « à vérifier » intermédiaire). Image sans alt =
 problème ; image décrite = réglé.
 
 **La case « validé par l'auditeur »** n'apparaît que lorsque l'élément
-sélectionné porte un point « à vérifier » (hiérarchie de titres, liens,
-tableaux). Pour ces cas, vous n'éditez rien : vous confirmez simplement
+sélectionné porte un point « à vérifier » (description douteuse, lien vague,
+en-têtes de tableau). Pour ces cas, vous n'éditez rien : vous confirmez simplement
 « j'ai vérifié, c'est correct », et le point sort du compteur. La case
 agit immédiatement (pas besoin d'Appliquer) et ne masque JAMAIS une erreur
 sûre. Pour les images, elle est inutile : décrire une figure la règle
 directement, donc la case reste masquée.
 
-**Persistance** : vos validations sont enregistrées dans un fichier
-compagnon à côté du PDF (`mondocument.tagwright.json`). Le PDF lui-même
-reste propre, sans note d'audit dedans. En rouvrant le document, TagWright
-recharge automatiquement vos validations. Vous pouvez archiver ou partager
-ce fichier compagnon comme trace de votre audit.
+**Persistance** : vos jugements sont enregistrés, avec leur date et leur
+historique, dans un fichier compagnon à côté du PDF
+(`mondocument.tagwright.json`). Le PDF lui-même reste propre. Si le PDF change
+dans un autre logiciel, ou si le balisage est refait, vos jugements sont gardés
+mais marqués « à revoir » : ils ne comptent plus tant que vous ne les avez pas
+confirmés. Ce fichier contient votre nom si vous l'avez indiqué.
 
 **Sécurité** : toutes les modifications se font EN MÉMOIRE. Le fichier
 d'origine n'est jamais touché tant que vous n'enregistrez pas. Utilisez
@@ -269,17 +276,15 @@ de la structure, erreurs certaines et points à vérifier classés par critère
 WCAG / Matterhorn, et le verdict veraPDF si une validation a été lancée
 auparavant.
 
-Deux formats sont proposés :
-- **HTML** : présentation soignée, consultable dans un navigateur, imprimable.
-  Le rapport est lui-même accessible (langue déclarée, structure de titres
-  cohérente, tableaux avec en-têtes et légendes) — vous pouvez le relire au
-  lecteur d'écran ou le transmettre tel quel ;
-- **Markdown** : format texte léger, lisible directement et facile à reprendre.
+Quatre formats sont proposés :
+- **HTML** : à lire et à transmettre, lui-même accessible ;
+- **Markdown** : à relire et à modifier ;
+- **CSV** : une ligne par problème et par critère, pour un tableur ;
+- **JSON** : toutes les données, pour un autre logiciel.
 
-Le rapport conserve la distinction fondamentale entre les **erreurs
-certaines** (ce que la machine établit seule) et les **points à vérifier**
-(ce qui demande le jugement d'un auditeur), et rappelle en conclusion les
-limites des vérifications automatiques.
+Pour chaque problème, le rapport donne la priorité, la page, les références et la
+correction conseillée. Il liste l'état de chaque critère et de chaque contrôle.
+Le taux de conformité n'est calculé que lorsque tous les critères sont jugés.
 
 ## Corriger les tableaux
 
@@ -423,6 +428,9 @@ Pour éprouver le moteur de balisage sur un dossier de PDF, sans les modifier :
     python outils/controle_corpus.py DOSSIER
 
 Le script échoue si une page change de texte ou d'apparence sans être refusée.
+
+Pour mesurer les règles d'audit contre veraPDF, voir `outils/mesurer_regles.py`
+et [docs/REGLES.md](docs/REGLES.md).
 
 N'ajoutez jamais de document privé ou de client au dépôt.
 
