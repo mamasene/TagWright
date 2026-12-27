@@ -368,6 +368,13 @@ déplier/replier. Dans l'audit : flèches pour parcourir, Entrée pour aller
 
 ---
 
+## NVDA ne lit pas le texte des boîtes de dialogue ?
+
+NVDA lit ce texte comme la « description » de la boîte. Vérifiez que cette
+lecture est activée : NVDA+N, Préférences, Paramètres, catégorie « Présentation
+des objets », case « **Annonce de la description des objets** ». Ce réglage vaut pour
+toutes les applications, pas seulement TagWright.
+
 ## À tester avec NVDA
 
 Ouvrez un vrai PDF de votre travail :
