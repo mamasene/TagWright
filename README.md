@@ -2,7 +2,7 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : 0.4.0, en développement.** Gardez toujours une copie de vos
+**Version actuelle : 0.5.0.dev0, en développement.** Gardez toujours une copie de vos
 documents.
 
 > **Balisage automatique : expérimental.** TagWright compare le texte, sa
@@ -176,6 +176,18 @@ distribution ; l'interface n'y a pas encore été testée.
 ## Lancer
 
     python main.py
+
+---
+
+## Ligne de commande et dossiers entiers
+
+    python -m tagwright audit rapport.pdf
+    python -m tagwright report dossier -o resultats
+    python -m tagwright fix dossier -o corriges --langue fr-FR
+
+`report` écrit un rapport par document et un tableau de bord. `fix` écrit des
+copies corrigées, sans toucher aux originaux. Options, codes de retour, formats
+JSON et API Python : [docs/LIGNE_DE_COMMANDE.md](docs/LIGNE_DE_COMMANDE.md).
 
 ---
 
@@ -443,6 +455,10 @@ doit entendre. Vos retours avec NVDA, JAWS ou le Narrateur sont précieux.
     ├── script/               Installation de veraPDF
     ├── tests/
     └── tagwright/
+        ├── cli.py            Ligne de commande
+        ├── api.py            Utilisation depuis Python
+        ├── lots.py           Traitement de plusieurs documents
+        ├── schemas/          Formats JSON
         ├── core/             Moteur, sans aucune dépendance à l'interface
         └── ui/               Interface wxPython
 

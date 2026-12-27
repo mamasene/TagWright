@@ -331,11 +331,18 @@ class Document:
         self.numeros_du_disque = True
         self._structure_modifiee = False
 
+        avertissements = []
+        if est_signe(nouveau):
+            avertissements.append(
+                "Ce document portait une signature électronique. Elle n'est "
+                "plus valable dans cette version : faites-le signer à "
+                "nouveau.")
         try:
             self.validations.enregistrer(destination)
         except OSError as e:
-            return [f"Le PDF est enregistré, mais pas vos validations : {e}"]
-        return []
+            avertissements.append(
+                f"Le PDF est enregistré, mais pas vos validations : {e}")
+        return avertissements
 
     def _sauvegarder_version_precedente(self, chemin: str) -> None:
         """
@@ -364,6 +371,23 @@ class Document:
     def _exiger_ouvert(self):
         if self._pdf is None:
             raise DocumentError("Aucun document ouvert.")
+
+
+def est_signe(pdf) -> bool:
+    """Le document porte-t-il une signature électronique ?"""
+    formulaire = pdf.Root.get("/AcroForm")
+    pile = list(formulaire.get("/Fields", [])) \
+        if isinstance(formulaire, pikepdf.Dictionary) else []
+    vus = 0
+    while pile and vus < 100_000:
+        champ = pile.pop()
+        vus += 1
+        if not isinstance(champ, pikepdf.Dictionary):
+            continue
+        if champ.get("/FT") == "/Sig" and "/V" in champ:
+            return True
+        pile += list(champ.get("/Kids", []))
+    return False
 
 
 def _flux(page) -> bytes:

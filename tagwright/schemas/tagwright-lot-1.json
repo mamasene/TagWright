@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audit d'un lot par TagWright, format tagwright-lot-1",
+  "description": "Un document illisible n'a que fichier, etat, message et rapport. D'autres champs peuvent s'ajouter sans changer de version.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "tagwright-lot-1"
+    },
+    "version": {
+      "type": "string"
+    },
+    "date_iso": {
+      "type": "string"
+    },
+    "resume": {
+      "type": "object",
+      "properties": {
+        "documents": {
+          "type": "integer"
+        },
+        "echecs": {
+          "type": "integer"
+        },
+        "avec_erreurs": {
+          "type": "integer"
+        },
+        "non_balises": {
+          "type": "integer"
+        },
+        "erreurs": {
+          "type": "integer"
+        },
+        "a_verifier": {
+          "type": "integer"
+        },
+        "pages": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "documents",
+        "echecs",
+        "avec_erreurs",
+        "non_balises",
+        "erreurs",
+        "a_verifier",
+        "pages"
+      ]
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fichier": {
+            "type": "string",
+            "description": "Chemin relatif au dossier audité."
+          },
+          "etat": {
+            "enum": [
+              "audité",
+              "échec"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "rapport": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pages": {
+            "type": "integer"
+          },
+          "est_balise": {
+            "type": "boolean"
+          },
+          "erreurs": {
+            "type": "integer"
+          },
+          "bloquantes": {
+            "type": "integer"
+          },
+          "a_verifier": {
+            "type": "integer"
+          },
+          "criteres_a_juger": {
+            "type": "integer"
+          },
+          "controles_non_testes": {
+            "type": "integer"
+          },
+          "taux": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Pourcentage de critères applicables conformes ; null tant que des critères restent à juger."
+          },
+          "verapdf": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Conforme selon veraPDF ; null sans validation."
+          },
+          "erreurs_par_regle": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "audit": {
+            "type": "object",
+            "description": "L'audit entier, au format tagwright-audit-1."
+          }
+        },
+        "required": [
+          "fichier",
+          "etat",
+          "message",
+          "rapport"
+        ]
+      }
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "date_iso",
+    "resume",
+    "documents"
+  ]
+}

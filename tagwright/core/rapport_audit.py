@@ -21,7 +21,9 @@ import json
 import os
 from collections import Counter, OrderedDict
 from datetime import datetime
+from urllib.parse import quote
 
+from .. import __version__
 from . import grille, metadata, regles, verapdf
 from .structure import ERREUR
 
@@ -45,6 +47,7 @@ def rassembler_donnees(document, rapport, rapport_verapdf=None,
         "empreinte": "",
         "modifie": modifie,
         "date": datetime.now().strftime("%d/%m/%Y à %H:%M"),
+        "date_iso": datetime.now().astimezone().isoformat(timespec="seconds"),
         "auditeur": getattr(validations, "auditeur", "") or "",
         "est_balise": rapport.est_balise,
         "inventaire": dict(rapport.inventaire),
@@ -338,11 +341,34 @@ caption { text-align: left; font-weight: bold; padding-bottom: .4rem; }
 """
 
 
+class Lien(str):
+    """Texte d'une cellule qui mène à un autre fichier du même dossier."""
+
+    href: str
+
+    def __new__(cls, texte, chemin):
+        lien = super().__new__(cls, texte)
+        lien.href = "./" + quote(chemin)
+        return lien
+
+
+def _en_html(valeur) -> str:
+    texte = html.escape(str(valeur))
+    if isinstance(valeur, Lien):
+        return f'<a href="{html.escape(valeur.href)}">{texte}</a>'
+    return texte
+
+
 def generer_html(donnees: dict) -> str:
+    return page_html(f"Rapport d'audit : {donnees['fichier']}",
+                     _plan(donnees))
+
+
+def page_html(titre: str, plan) -> str:
     """Le document produit est lui-même accessible."""
     e = html.escape
     corps = []
-    for genre, *bloc in _plan(donnees):
+    for genre, *bloc in plan:
         if genre == "titre":
             corps.append(f"<h{bloc[0]}>{e(bloc[1])}</h{bloc[0]}>")
         elif genre == "texte":
@@ -357,15 +383,14 @@ def generer_html(donnees: dict) -> str:
                 + "".join(f'<th scope="col">{e(x)}</th>' for x in entetes)
                 + "</tr></thead><tbody>"
                 + "\n".join(
-                    f'<tr><th scope="row">{e(str(ligne[0]))}</th>'
-                    + "".join(f"<td>{e(str(x))}</td>" for x in ligne[1:])
+                    f'<tr><th scope="row">{_en_html(ligne[0])}</th>'
+                    + "".join(f"<td>{_en_html(x)}</td>" for x in ligne[1:])
                     + "</tr>" for ligne in lignes)
                 + "</tbody></table>")
-    titre = e(f"Rapport d'audit : {donnees['fichier']}")
     return ('<!DOCTYPE html>\n<html lang="fr">\n<head>\n'
             '<meta charset="utf-8">\n<meta name="viewport" '
             'content="width=device-width, initial-scale=1">\n'
-            f"<title>{titre}</title>\n<style>{_STYLE}</style>\n</head>\n"
+            f"<title>{e(titre)}</title>\n<style>{_STYLE}</style>\n</head>\n"
             "<body>\n<main>\n" + "\n".join(corps)
             + "\n</main>\n</body>\n</html>\n")
 
@@ -409,10 +434,11 @@ def generer_json(donnees: dict) -> str:
                 "correction": p.correction, "source": p.source}
 
     sortie = {k: donnees[k] for k in (
-        "fichier", "pages", "empreinte", "modifie", "date", "auditeur",
+        "fichier", "pages", "empreinte", "modifie", "date", "date_iso",
+        "auditeur",
         "est_balise", "inventaire", "metadonnees", "marqueur_pdfua", "taux",
         "verapdf", "verapdf_perime", "historique")}
-    sortie = {"format": "tagwright-audit-1", **sortie}
+    sortie = {"format": "tagwright-audit-1", "version": __version__, **sortie}
     sortie["couverture"] = vars(donnees["couverture"])
     sortie["erreurs"] = [probleme(p) for p in donnees["erreurs"]]
     sortie["a_verifier"] = [probleme(p) for p in donnees["a_verifier"]]

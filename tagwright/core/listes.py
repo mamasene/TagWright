@@ -97,6 +97,18 @@ def detecter(racine) -> list:
     return [p for p in propositions if len(p.noeuds) >= 2]
 
 
+def creer(pdf, propositions, pages) -> None:
+    """Applique des propositions de detecter(). pages : contenu.analyser."""
+    cles = [[n._objgen for n in p.noeuds] for p in propositions]
+    for p, suite in zip(propositions, cles, strict=True):
+        elements = [pdf.get_object(c) for c in suite]
+        if p.genre == "sommaire":
+            creer_sommaire(pdf, elements)
+        else:
+            creer_liste(pdf, elements, p.numerotation, pages)
+            pages = contenu.analyser(pdf)[0]
+
+
 def creer_liste(pdf, elements, numerotation=SANS, pages=None):
     """
     Transforme des éléments voisins en liste : L, LI, LBody, et Lbl quand la

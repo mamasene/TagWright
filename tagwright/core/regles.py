@@ -303,7 +303,7 @@ def _langue_heritee(c, noeud) -> bool:
 
 
 # Forme d'un code de langue (BCP 47), sans vérifier que la langue existe.
-_CODE_LANGUE = re.compile(
+CODE_LANGUE = re.compile(
     r"([a-z]{2,3}(-[a-z]{3}){0,3}|[a-z]{4,8}|[xi])(-[a-z0-9]{1,8})*",
     re.IGNORECASE)
 
@@ -319,7 +319,7 @@ def _codes_langue(c):
     if not declarees:
         raise NonApplicable("aucune langue déclarée")
     for code, n in declarees:
-        if not _CODE_LANGUE.fullmatch(code):
+        if not CODE_LANGUE.fullmatch(code):
             # « p-pt » a la forme d'un code, mais ne désigne aucune langue.
             forme = re.fullmatch(r"[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*", code)
             yield Constat(f"« {code} » n'est pas un code de langue valide."

@@ -213,21 +213,13 @@ class Corrections:
                 [p.description for p in trouvees]) as dlg:
             if dlg.ShowModal() != wx.ID_OK:
                 return
-            gardees = [([n._objgen for n in p.noeuds], p) for p, oui
-                       in zip(trouvees, dlg.decisions(), strict=True) if oui]
+            gardees = [p for p, oui in zip(trouvees, dlg.decisions(),
+                                           strict=True) if oui]
         if not gardees:
             return
 
         def operation(pdf):
-            from ..core import contenu
-            pages = self._pages()
-            for cles, p in gardees:
-                elements = [pdf.get_object(c) for c in cles]
-                if p.genre == "sommaire":
-                    listes.creer_sommaire(pdf, elements)
-                    continue
-                listes.creer_liste(pdf, elements, p.numerotation, pages)
-                pages = contenu.analyser(pdf)[0]
+            listes.creer(pdf, gardees, self._pages())
         if self.f._executer("Créer les listes", operation)[0]:
             announce(f"{len(gardees)} liste(s) créée(s).")
 

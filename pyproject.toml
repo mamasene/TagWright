@@ -23,8 +23,11 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "pypdf>=5", "ruff>=0.9", "mypy>=1.14"]
 
+[project.scripts]
+tagwright = "tagwright.cli:main"
+
 [project.gui-scripts]
-tagwright = "tagwright.ui.app:main"
+tagwright-fenetre = "tagwright.ui.app:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "tagwright.__version__" }
@@ -33,6 +36,7 @@ version = { attr = "tagwright.__version__" }
 include = ["tagwright*"]
 
 [tool.setuptools.package-data]
+"tagwright" = ["schemas/*.json"]
 "tagwright.core" = ["referentiels/*.json"]
 
 [tool.pytest.ini_options]
@@ -47,7 +51,7 @@ target-version = "py311"
 select = ["E9", "F", "B"]
 
 [tool.mypy]
-files = ["tagwright/core"]
+files = ["tagwright/core", "tagwright/api.py", "tagwright/cli.py", "tagwright/lots.py"]
 ignore_missing_imports = true
 # Réglages indulgents pour démarrer ; à durcir module par module.
 implicit_optional = true

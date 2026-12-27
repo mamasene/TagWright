@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Correction d'un lot par TagWright, format tagwright-correction-1",
+  "description": "Un document en échec n'a que fichier, etat et message. D'autres champs peuvent s'ajouter sans changer de version.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "tagwright-correction-1"
+    },
+    "version": {
+      "type": "string"
+    },
+    "date_iso": {
+      "type": "string"
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fichier": {
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "corrigé",
+              "échec"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "sortie": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "operation": {
+                  "type": "string"
+                },
+                "etat": {
+                  "enum": [
+                    "fait",
+                    "refusé"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "a_relire": {
+                  "type": "boolean",
+                  "description": "Vrai si une personne doit relire le résultat."
+                }
+              },
+              "required": [
+                "operation",
+                "etat",
+                "detail",
+                "a_relire"
+              ]
+            }
+          },
+          "avant": {
+            "type": "object",
+            "properties": {
+              "pages": {
+                "type": "integer"
+              },
+              "est_balise": {
+                "type": "boolean"
+              },
+              "erreurs": {
+                "type": "integer"
+              },
+              "bloquantes": {
+                "type": "integer"
+              },
+              "a_verifier": {
+                "type": "integer"
+              },
+              "criteres_a_juger": {
+                "type": "integer"
+              },
+              "controles_non_testes": {
+                "type": "integer"
+              },
+              "taux": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Pourcentage de critères applicables conformes ; null tant que des critères restent à juger."
+              },
+              "verapdf": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Conforme selon veraPDF ; null sans validation."
+              },
+              "erreurs_par_regle": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                }
+              }
+            },
+            "required": [
+              "pages",
+              "est_balise",
+              "erreurs",
+              "bloquantes",
+              "a_verifier",
+              "criteres_a_juger",
+              "controles_non_testes",
+              "taux",
+              "verapdf",
+              "erreurs_par_regle"
+            ]
+          },
+          "apres": {
+            "type": "object",
+            "properties": {
+              "pages": {
+                "type": "integer"
+              },
+              "est_balise": {
+                "type": "boolean"
+              },
+              "erreurs": {
+                "type": "integer"
+              },
+              "bloquantes": {
+                "type": "integer"
+              },
+              "a_verifier": {
+                "type": "integer"
+              },
+              "criteres_a_juger": {
+                "type": "integer"
+              },
+              "controles_non_testes": {
+                "type": "integer"
+              },
+              "taux": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Pourcentage de critères applicables conformes ; null tant que des critères restent à juger."
+              },
+              "verapdf": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Conforme selon veraPDF ; null sans validation."
+              },
+              "erreurs_par_regle": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                }
+              }
+            },
+            "required": [
+              "pages",
+              "est_balise",
+              "erreurs",
+              "bloquantes",
+              "a_verifier",
+              "criteres_a_juger",
+              "controles_non_testes",
+              "taux",
+              "verapdf",
+              "erreurs_par_regle"
+            ]
+          }
+        },
+        "required": [
+          "fichier",
+          "etat",
+          "message"
+        ]
+      }
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "date_iso",
+    "documents"
+  ]
+}

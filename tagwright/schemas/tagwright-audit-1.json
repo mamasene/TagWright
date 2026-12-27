@@ -1,0 +1,459 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audit d'un document par TagWright, format tagwright-audit-1",
+  "description": "D'autres champs peuvent s'ajouter sans changer de version : ignorez ceux que vous ne connaissez pas.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "tagwright-audit-1"
+    },
+    "version": {
+      "type": "string",
+      "description": "Version de TagWright."
+    },
+    "fichier": {
+      "type": "string"
+    },
+    "pages": {
+      "type": "integer"
+    },
+    "empreinte": {
+      "type": "string",
+      "description": "SHA-256 du fichier audité."
+    },
+    "modifie": {
+      "type": "boolean",
+      "description": "Vrai si l'audit porte sur des modifications non enregistrées."
+    },
+    "date": {
+      "type": "string",
+      "description": "Date lisible, en français."
+    },
+    "date_iso": {
+      "type": "string",
+      "description": "Date au format ISO 8601."
+    },
+    "auditeur": {
+      "type": "string"
+    },
+    "est_balise": {
+      "type": "boolean"
+    },
+    "inventaire": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "description": "Nombre d'éléments par type."
+    },
+    "metadonnees": {
+      "type": "object",
+      "properties": {
+        "titre": {
+          "type": "string"
+        },
+        "langue": {
+          "type": "string"
+        },
+        "auteur": {
+          "type": "string"
+        },
+        "sujet": {
+          "type": "string"
+        },
+        "afficher_titre": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "titre",
+        "langue",
+        "auteur",
+        "sujet",
+        "afficher_titre"
+      ]
+    },
+    "marqueur_pdfua": {
+      "type": "integer",
+      "description": "Partie de PDF/UA déclarée, 0 si aucune."
+    },
+    "taux": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "Pourcentage de critères applicables conformes ; null tant que des critères restent à juger."
+    },
+    "verapdf": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "conforme": {
+              "type": "boolean"
+            },
+            "profil": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "regles_passees": {
+              "type": "integer"
+            },
+            "regles_echouees": {
+              "type": "integer"
+            },
+            "checks_echoues": {
+              "type": "integer"
+            },
+            "regles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "specification": {
+                    "type": "string"
+                  },
+                  "clause": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "occurrences": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "specification",
+                  "clause",
+                  "description",
+                  "occurrences"
+                ]
+              }
+            }
+          },
+          "required": [
+            "conforme",
+            "profil",
+            "version",
+            "regles_passees",
+            "regles_echouees",
+            "checks_echoues",
+            "regles"
+          ]
+        }
+      ]
+    },
+    "verapdf_perime": {
+      "type": "boolean"
+    },
+    "historique": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Jugements successifs de l'auditeur."
+    },
+    "couverture": {
+      "type": "object",
+      "properties": {
+        "controles": {
+          "type": "integer"
+        },
+        "sans_objet": {
+          "type": "integer"
+        },
+        "non_testes": {
+          "type": "integer"
+        },
+        "a_juger": {
+          "type": "integer"
+        },
+        "criteres": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "controles",
+        "sans_objet",
+        "non_testes",
+        "a_juger",
+        "criteres"
+      ]
+    },
+    "erreurs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "regle": {
+            "type": "string",
+            "description": "Identifiant stable, par exemple IMG-01, ou « UA » suivi d'une règle veraPDF."
+          },
+          "priorite": {
+            "enum": [
+              "bloquant",
+              "majeur",
+              "mineur"
+            ]
+          },
+          "references": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "element": {
+            "type": "string"
+          },
+          "texte": {
+            "type": "string"
+          },
+          "correction": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "TagWright",
+              "veraPDF"
+            ]
+          }
+        },
+        "required": [
+          "regle",
+          "priorite",
+          "references",
+          "description",
+          "page",
+          "element",
+          "texte",
+          "correction",
+          "source"
+        ]
+      },
+      "description": "Défauts certains."
+    },
+    "a_verifier": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "regle": {
+            "type": "string",
+            "description": "Identifiant stable, par exemple IMG-01, ou « UA » suivi d'une règle veraPDF."
+          },
+          "priorite": {
+            "enum": [
+              "bloquant",
+              "majeur",
+              "mineur"
+            ]
+          },
+          "references": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "element": {
+            "type": "string"
+          },
+          "texte": {
+            "type": "string"
+          },
+          "correction": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "TagWright",
+              "veraPDF"
+            ]
+          }
+        },
+        "required": [
+          "regle",
+          "priorite",
+          "references",
+          "description",
+          "page",
+          "element",
+          "texte",
+          "correction",
+          "source"
+        ]
+      },
+      "description": "Situations à trancher par une personne."
+    },
+    "controles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "regle": {
+            "type": "string"
+          },
+          "titre": {
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "conforme",
+              "non conforme",
+              "à vérifier",
+              "non applicable",
+              "non testé"
+            ]
+          },
+          "raison": {
+            "type": "string"
+          },
+          "wcag": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "matterhorn": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "regle",
+          "titre",
+          "etat",
+          "raison",
+          "wcag",
+          "matterhorn"
+        ]
+      }
+    },
+    "criteres": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "niveau": {
+            "type": "string"
+          },
+          "texte": {
+            "type": "string"
+          },
+          "wcag": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "en301549": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "etat": {
+            "enum": [
+              "conforme",
+              "non conforme",
+              "à vérifier",
+              "non applicable",
+              "non testé"
+            ]
+          },
+          "raison": {
+            "type": "string"
+          },
+          "jugement": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "niveau",
+          "texte",
+          "wcag",
+          "en301549",
+          "etat",
+          "raison",
+          "jugement"
+        ]
+      }
+    },
+    "referentiel": {
+      "type": "object",
+      "properties": {
+        "titre": {
+          "type": "string"
+        },
+        "editeur": {
+          "type": "string"
+        },
+        "licence": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "titre",
+        "editeur",
+        "licence",
+        "source"
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "fichier",
+    "pages",
+    "empreinte",
+    "modifie",
+    "date",
+    "date_iso",
+    "auditeur",
+    "est_balise",
+    "inventaire",
+    "metadonnees",
+    "marqueur_pdfua",
+    "taux",
+    "verapdf",
+    "verapdf_perime",
+    "historique",
+    "couverture",
+    "erreurs",
+    "a_verifier",
+    "controles",
+    "criteres",
+    "referentiel"
+  ]
+}
