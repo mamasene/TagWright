@@ -20,12 +20,14 @@ from ..core import edition
 class PropertiesPanel(wx.Panel):
 
     def __init__(self, parent, on_modifie=None, on_applique=None,
-                 on_validation=None):
+                 on_validation=None, on_editer=None, on_artefact=None):
         super().__init__(parent)
         self._noeud = None
         self._on_modifie = on_modifie      # prévenir "document modifié"
         self._on_applique = on_applique    # rafraîchir arbre + audit
         self._on_validation = on_validation  # quand la case validé change
+        self._on_editer = on_editer        # exécuter une édition annulable
+        self._on_decoratif = on_artefact   # rendre un élément décoratif
 
         sizer = wx.BoxSizer(wx.VERTICAL)
 
@@ -150,11 +152,21 @@ class PropertiesPanel(wx.Panel):
     def _on_appliquer(self, event):
         if self._noeud is None:
             return
+        noeud = self._noeud
+        role = self.choix_role.GetStringSelection()
+        alt = self.champ_alt.GetValue()
+
+        def editer():
+            if role and role != noeud.role:
+                edition.changer_role(noeud, role)
+            if alt.strip() != (noeud.alt or ""):
+                edition.definir_alt(noeud, alt)
+
         try:
-            role = self.choix_role.GetStringSelection()
-            if role and role != self._noeud.role:
-                edition.changer_role(self._noeud, role)
-            edition.definir_alt(self._noeud, self.champ_alt.GetValue())
+            if self._on_editer:
+                self._on_editer("Modifier un élément", editer)
+            else:
+                editer()
         except edition.EditionError as e:
             wx.MessageBox(str(e), "Édition impossible", wx.OK | wx.ICON_ERROR)
             return
@@ -172,20 +184,14 @@ class PropertiesPanel(wx.Panel):
             return
         rep = wx.MessageBox(
             "Marquer cet élément comme décoratif (artefact) ?\n\n"
-            "Il sera ignoré par les lecteurs d'écran et n'aura plus besoin "
-            "de texte alternatif. À réserver aux images purement décoratives.",
+            "Il sera ignoré par les lecteurs d'écran et sortira de l'arbre. À "
+            "réserver aux éléments purement décoratifs. Ctrl+Z annule.",
             "Confirmer", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
         )
         if rep != wx.YES:
             return
-        try:
-            edition.marquer_artefact(self._noeud)
-        except edition.EditionError as e:
-            wx.MessageBox(str(e), "Édition impossible", wx.OK | wx.ICON_ERROR)
-            return
-        announce("Élément marqué comme décoratif")
-        if self._on_applique:
-            self._on_applique(self._noeud)
+        if self._on_decoratif:
+            self._on_decoratif(self._noeud)
 
     def _signaler_modif(self, event):
         if not self._charge_en_cours and self._on_modifie:

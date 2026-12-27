@@ -15,6 +15,7 @@ Aucune dépendance à l'interface.
 
 from pikepdf import Name, String
 
+from .balisage import BalisageError, rendre_decoratif
 from .structure import NoeudStructure
 
 
@@ -78,20 +79,13 @@ def changer_role(noeud: NoeudStructure, nouveau_role: str) -> None:
 
 def marquer_artefact(noeud: NoeudStructure) -> None:
     """
-    Marque un élément comme artefact (contenu décoratif, ignoré par les
-    lecteurs d'écran). En pratique, pour la structure, on lui donne le rôle
-    'Artifact'. Note : un vrai artefact se gère aussi au niveau du contenu de
-    page ; ici on agit au niveau de l'élément de structure, ce qui suffit pour
-    qu'il soit traité comme non significatif et retire l'exigence de /Alt.
+    Déclare un élément décoratif : son contenu devient un artefact dans la
+    page, et l'élément sort de l'arbre. Il faut ensuite relire la structure.
     """
-    obj = _exiger_obj(noeud)
-    obj.S = Name.Artifact
-    noeud.role = "Artifact"
-    # Un artefact n'a pas besoin de texte alternatif.
-    if "/Alt" in obj:
-        del obj.Alt
-    noeud.alt = None
-    recalculer_problemes_noeud(noeud)
+    try:
+        rendre_decoratif(noeud._pdf, _exiger_obj(noeud))  # type: ignore[arg-type]
+    except BalisageError as e:
+        raise EditionError(str(e)) from e
 
 
 def _exiger_obj(noeud):

@@ -1,9 +1,7 @@
 """
-Boussole de l'étape 1 : baliser ne doit ni déplacer ni altérer le texte.
+Baliser ne doit ni déplacer ni altérer le texte.
 
-Ces tests échouent avec le moteur actuel, ce qui est attendu (xfail strict).
-Quand le nouveau moteur les fera passer, pytest le signalera : il faudra
-retirer la marque xfail.
+Ces cas échouaient avec le premier moteur (constats C1 et C2 de l'audit).
 """
 import pikepdf
 import pytest
@@ -30,7 +28,6 @@ def _caracteres(chemin):
     return sorted(trouves)
 
 
-@pytest.mark.xfail(strict=True, reason="C1 et C2, corrigés à l'étape 1")
 @pytest.mark.parametrize("flux", [
     b"BT /F1 12 Tf 72 700 Td (Un) Tj 0 -20 Td (Deux) Tj ET",
     b"BT /F1 12 Tf 72 700 Td (LE TAUX BT ET LE RESTE) Tj ET",

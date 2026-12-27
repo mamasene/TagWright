@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 import pikepdf
 
+from . import contenu
+
 
 NIVEAUX_TITRE = {"H1": 1, "H2": 2, "H3": 3, "H4": 4, "H5": 5, "H6": 6}
 
@@ -118,7 +120,12 @@ def recalculer_rapport(rapport: RapportStructure, pdf, validations=None) -> None
     _detecter_problemes(rapport.racine, rapport, validations)
 
 
-def lire_structure(pdf: pikepdf.Pdf, validations=None) -> RapportStructure:
+def lire_structure(pdf: pikepdf.Pdf, validations=None,
+                   textes=None) -> RapportStructure:
+    """
+    Lit l'arbre et détecte les problèmes. textes, {(page, mcid): texte}, sert
+    à nommer chaque élément par ce qu'il affiche (voir contenu.textes_marques).
+    """
     rapport = RapportStructure()
 
     # --- Cas 1 : document NON balisé. C'est l'échec PDF/UA le plus grave. ---
@@ -142,8 +149,10 @@ def lire_structure(pdf: pikepdf.Pdf, validations=None) -> RapportStructure:
     struct_root = pdf.Root.StructTreeRoot
 
     racine = NoeudStructure(role="Document")
+    index_pages = contenu.index_des_pages(pdf)
     for i, enfant in enumerate(_iter_enfants(struct_root.get("/K"))):
-        n = _construire_noeud(enfant, 0, chemin=str(i), pdf=pdf)
+        n = _construire_noeud(enfant, 0, chemin=str(i), pdf=pdf,
+                              textes=textes, index_pages=index_pages)
         if n is not None:
             racine.enfants.append(n)
     rapport.racine = racine
@@ -155,9 +164,31 @@ def lire_structure(pdf: pikepdf.Pdf, validations=None) -> RapportStructure:
     return rapport
 
 
-def _construire_noeud(elem, profondeur, chemin="", pdf=None):
+# Éléments qui regroupent : leur texte est celui de leurs enfants.
+_SANS_TEXTE_PROPRE = {
+    "Document", "Part", "Sect", "Div", "Art", "NonStruct", "TOC", "L",
+    "Table", "THead", "TBody", "TFoot", "TR",
+}
+
+
+def _texte_affiche(elem, textes, index_pages, page) -> str:
+    """Ce que l'élément affiche dans la page, limité à une longueur utile."""
+    if not textes or _role(elem) in _SANS_TEXTE_PROPRE:
+        return ""
+    texte = " ".join(
+        textes.get((p, mcid), "") for genre, p, mcid
+        in contenu.contenu_structure(elem, index_pages, page)
+        if genre == "mcid")
+    texte = " ".join(texte.split())
+    return texte if len(texte) <= 300 else texte[:299] + "…"
+
+
+def _construire_noeud(elem, profondeur, chemin="", pdf=None, textes=None,
+                      index_pages=None, page=None):
     if not isinstance(elem, pikepdf.Dictionary):
         return None
+    if elem.get("/Pg") is not None and index_pages:
+        page = index_pages.get(elem.Pg.objgen, page)
     # Récupérer l'objgen si l'objet est indirect (pour l'édition vivante).
     objgen = None
     try:
@@ -167,7 +198,8 @@ def _construire_noeud(elem, profondeur, chemin="", pdf=None):
         objgen = None
     noeud = NoeudStructure(
         role=_role(elem),
-        texte=_texte_libelle(elem),
+        texte=_texte_libelle(elem) or _texte_affiche(
+            elem, textes, index_pages, page),
         alt=_valeur_str(elem.get("/Alt")) or None,
         _obj=elem,
         _objgen=objgen,
@@ -178,7 +210,8 @@ def _construire_noeud(elem, profondeur, chemin="", pdf=None):
         return noeud
     for i, enfant in enumerate(_iter_enfants(elem.get("/K"))):
         n = _construire_noeud(enfant, profondeur + 1,
-                              chemin=f"{chemin}/{i}", pdf=pdf)
+                              chemin=f"{chemin}/{i}", pdf=pdf, textes=textes,
+                              index_pages=index_pages, page=page)
         if n is not None:
             noeud.enfants.append(n)
     return noeud
@@ -446,8 +479,7 @@ def _contient_role(noeud, role_cible):
 
 
 def _role(elem):
-    s = elem.get("/S")
-    return str(s).lstrip("/") if s is not None else "?"
+    return contenu.nom(elem.get("/S")) or "?"
 
 
 def _texte_libelle(elem):

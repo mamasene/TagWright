@@ -2,6 +2,8 @@
 
 Date : 27 décembre 2026. Version examinée : 0.0.1 (« Phase 4 »).
 
+> **Suite donnée.** Cet audit décrit l'état de départ. Les étapes 0 et 1 du [plan](PLAN.md) ont depuis corrigé les défauts critiques C1, C2, C3, C4 et C6, et les constats M1, M2, M3, M5 et M7 à M11. C5 (un audit trop rassurant) relève de l'étape 2.
+
 ## Conclusion
 
 TagWright a de bonnes fondations : le noyau est séparé de l'interface, l'outil distingue erreurs certaines et jugement humain, et il s'appuie sur veraPDF. **Il ne doit pas encore être diffusé ni utilisé sur des documents réels en mode « créer le balisage »** : cette fonction déplace ou altère du texte, et l'audit peut ensuite annoncer zéro problème.

@@ -24,7 +24,7 @@ Hors périmètre avant la version 1.0 : éditeur graphique de PDF, service en li
 - [x] Lier chaque verdict veraPDF à l'empreinte SHA-256 du fichier. L'effacer à l'ouverture d'un autre document et le déclarer périmé après modification (C6).
 - [x] Fiabiliser l'ouverture et l'enregistrement : ouvrir avant de fermer, écrire dans un fichier temporaire, le relire, garder une copie `.bak` (M10, M11).
 - [x] Conserver la liste des auteurs (M9).
-- [ ] Demander la langue au lieu de supposer le français (M8). Sans effet tant que la création du socle est suspendue ; à faire avec le nouveau moteur, avant sa réactivation.
+- [x] Demander la langue au lieu de supposer le français (M8). Fait à l'étape 1, avec le nouveau moteur.
 - [x] Créer `pyproject.toml`, ajouter les dépendances de test, réparer les 6 tests en échec.
 - [ ] Intégration continue sous Windows et Linux : tests, `ruff`, contrôle des types. Configuration écrite ; reste à la voir passer après publication sur GitHub.
 - [x] Corriger les affirmations inexactes du README.
@@ -35,19 +35,31 @@ Hors périmètre avant la version 1.0 : éditeur graphique de PDF, service en li
 
 C'est l'étape décisive.
 
-- [ ] Remplacer toutes les expressions régulières sur les flux par `pikepdf.parse_content_stream` et `unparse_content_stream`. Les chaînes de texte sont alors distinguées des opérateurs (C2, M1).
-- [ ] Suivre l'état graphique : matrices `cm` et `Tm`, position de ligne, police, `q`/`Q`. En tirer position et taille réelles (M2).
-- [ ] Insérer les marqueurs **à l'intérieur** des blocs `BT … ET`, sans les découper (C1).
-- [ ] Gérer les flux multiples, les Form XObjects et les calques optionnels (M1, M5).
-- [ ] Lire le texte avec les polices (`ToUnicode`), grâce à pdfminer.six déjà présent, et l'afficher dans l'arbre et les tableaux (M7).
-- [ ] Créer de vrais artefacts : marquage dans la page, retrait de l'arbre, mise à jour du ParentTree (M3).
-- [ ] Ne plus jamais rendre une image décorative sans décision de l'utilisateur (C4).
-- [ ] Construire un **garde-fou de non-régression** : après chaque opération, comparer le texte, la position des caractères et l'image de la page (pypdfium2). Tout écart annule l'opération.
-- [ ] Rendre chaque modification annulable (Ctrl+Z), avec un modèle de commandes.
+- [x] Remplacer toutes les expressions régulières sur les flux par `pikepdf.parse_content_stream` et `unparse_content_stream`. Les chaînes de texte sont alors distinguées des opérateurs (C2, M1).
+- [x] Suivre l'état graphique : matrices `cm` et `Tm`, position de ligne, police, `q`/`Q`. En tirer position et taille réelles (M2).
+- [x] Insérer les marqueurs **à l'intérieur** des blocs `BT … ET`, sans les découper (C1).
+- [x] Gérer les flux multiples, les Form XObjects et les calques optionnels (M1, M5). Un objet réutilisable est balisé d'un bloc ; s'il contient déjà un marquage, la page est refusée.
+- [x] Lire le texte avec les polices (`ToUnicode`), grâce à pdfminer.six déjà présent, et l'afficher dans l'arbre et les tableaux (M7).
+- [x] Créer de vrais artefacts : marquage dans la page, retrait de l'arbre, mise à jour du ParentTree (M3).
+- [x] Ne plus jamais rendre une image décorative sans décision de l'utilisateur (C4).
+- [x] Construire un **garde-fou de non-régression** : après chaque opération, comparer le texte, la position des caractères et l'image de la page (pypdfium2). Tout écart annule l'opération.
+- [x] Rendre chaque modification annulable (Ctrl+Z), par instantanés du document.
+
+- [ ] Compléter le corpus de test (voir ci-dessous).
 
 **Corpus de test.** Rassembler des PDF librement redistribuables : Word, LibreOffice, InDesign, LaTeX, navigateurs, scans, formulaires, langues de droite à gauche. Y ajouter le corpus public de veraPDF. Aucun document de client dans le dépôt.
 
 **Sortie :** aucun écart de texte ni de rendu sur tout le corpus ; le balisage peut être réactivé, avec la mention « expérimental ».
+
+**Fait le 27 décembre 2026.** Le moteur a été contrôlé avec `outils/controle_corpus.py` sur 2 710 PDF : aucun écart de texte ni de rendu, 10 documents avec une page refusée et signalée.
+
+Ce chiffre demande une lecture prudente :
+
+- 2 689 de ces PDF viennent du corpus veraPDF : de petits fichiers de test, qui se ressemblent beaucoup ;
+- 21 sont proches de documents réels : Edge, Word, reportlab, et trois PDF déjà présents sur la machine ;
+- manquent encore LibreOffice, InDesign, LaTeX, les pages numérisées et les gros documents.
+
+**Reste ouvert, pour la suite :** reconnaître listes, tableaux et liens ; ordre de lecture des pages complexes ; sens du texte arabe et hébreu dans l'arbre ; vitesse sur les longs documents ; essai du parcours avec NVDA.
 
 ## Étape 2. Un audit digne d'un professionnel (version 0.3)
 

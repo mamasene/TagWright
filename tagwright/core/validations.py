@@ -64,6 +64,12 @@ class Validations:
         else:
             self._validees.discard(cle)
 
+    def copie(self) -> set:
+        return set(self._validees)
+
+    def remplacer(self, cles) -> None:
+        self._validees = set(cles)
+
     def nombre(self) -> int:
         return len(self._validees)
 

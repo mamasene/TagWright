@@ -1,13 +1,9 @@
 """
 Fenêtre principale de TagWright.
 
-Phase 3 : lecture du vrai arbre de structure + onglet Audit.
-- Ouvrir un PDF : on lit ses métadonnées ET sa structure réelle.
-- Onglet Métadonnées (Phase 1).
-- Onglet Structure : l'arbre de balises réel + propriétés (lecture seule),
-  les nœuds à problème sont signalés.
-- Onglet Audit : la liste des problèmes détectés ; Entrée renvoie au nœud.
-- Sauvegarde des métadonnées (deux modes) comme en Phase 1.
+Onglets Métadonnées, Structure, Audit et Validation PDF/UA. Les opérations qui
+touchent au contenu des pages passent par _executer (contrôle du texte et du
+rendu) ; les petites éditions par _editer. Toutes sont annulables.
 """
 
 import os
@@ -22,12 +18,7 @@ from .metadata_panel import MetadataPanel
 from .audit_panel import AuditPanel
 from .verapdf_panel import VeraPDFPanel
 from .a11y import announce
-
-# Balisage automatique du contenu et marquage des artefacts : désactivés, car
-# ils peuvent déplacer ou altérer du texte et déclarer décoratives des images
-# informatives (constats C1, C2 et C4 de docs/AUDIT.md). À réactiver quand le
-# nouveau moteur respectera le critère de sortie de l'étape 1 (docs/PLAN.md).
-BALISAGE_CONTENU_ACTIF = False
+from .attente import executer_avec_attente
 
 ID_FOCUS_META = wx.NewIdRef()
 ID_FOCUS_ARBRE = wx.NewIdRef()
@@ -44,6 +35,8 @@ ID_TABLEAUX = wx.NewIdRef()
 ID_DETECTER_TABLEAUX = wx.NewIdRef()
 ID_FIGURE_SUIVANTE = wx.NewIdRef()
 ID_FOCUS_ALT = wx.NewIdRef()
+ID_ANNULER = wx.NewIdRef()
+ID_RETABLIR = wx.NewIdRef()
 
 
 class MainFrame(wx.Frame):
@@ -97,6 +90,14 @@ class MainFrame(wx.Frame):
         menu_fichier.Append(wx.ID_EXIT, "&Quitter\tCtrl+Q")
         barre.Append(menu_fichier, "&Fichier")
 
+        menu_edition = wx.Menu()
+        self._item_annuler = menu_edition.Append(
+            ID_ANNULER, "&Annuler\tCtrl+Z")
+        self._item_retablir = menu_edition.Append(
+            ID_RETABLIR, "&Rétablir\tCtrl+Y")
+        barre.Append(menu_edition, "&Édition")
+        self.Bind(wx.EVT_MENU_OPEN, self._sur_ouverture_menu)
+
         menu_outils = wx.Menu()
         menu_outils.Append(ID_ANALYSER,
                           "&Analyser l'accessibilité\tCtrl+R")
@@ -108,14 +109,13 @@ class MainFrame(wx.Frame):
         menu_outils.Append(ID_ROLEMAP,
                           "Corriger les types non standard (&rôles)…")
         menu_outils.Append(ID_CREER_BALISAGE,
-                          "Créer le &balisage (PDF non balisé)…")
+                          "Créer le &balisage (expérimental)…")
         menu_outils.Append(ID_ARTEFACTS,
-                          "Marquer les éléments décoratifs "
-                          "(&artefacts)…")
+                          "&Images et éléments décoratifs…")
         menu_outils.Append(ID_TABLEAUX,
                           "Corriger les &tableaux…")
         menu_outils.Append(ID_DETECTER_TABLEAUX,
-                          "Détecter les tableaux non &balisés…")
+                          "Détecter les tableaux &non balisés…")
         barre.Append(menu_outils, "&Outils")
 
         menu_affichage = wx.Menu()
@@ -138,6 +138,10 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self._sur_ecraser, id=ID_ECRASER)
         self.Bind(wx.EVT_MENU, self._sur_fermer_pdf, id=wx.ID_CLOSE)
         self.Bind(wx.EVT_MENU, self._sur_quitter, id=wx.ID_EXIT)
+        self.Bind(wx.EVT_MENU, lambda _e: self._annuler_ou_retablir(True),
+                  id=ID_ANNULER)
+        self.Bind(wx.EVT_MENU, lambda _e: self._annuler_ou_retablir(False),
+                  id=ID_RETABLIR)
         self.Bind(wx.EVT_MENU, self._sur_analyser, id=ID_ANALYSER)
         self.Bind(wx.EVT_MENU, self._sur_rolemap, id=ID_ROLEMAP)
         self.Bind(wx.EVT_MENU, self._sur_creer_balisage, id=ID_CREER_BALISAGE)
@@ -176,6 +180,8 @@ class MainFrame(wx.Frame):
             on_modifie=self._marquer_modifie,
             on_applique=self._sur_edition_appliquee,
             on_validation=self._sur_validation,
+            on_editer=self._editer,
+            on_artefact=self._rendre_decoratif,
         )
         splitter.SplitVertically(self.tree_panel, self.props_panel, 540)
         splitter.SetMinimumPaneSize(220)
@@ -196,6 +202,7 @@ class MainFrame(wx.Frame):
             on_poser_marqueur=self._poser_marqueur_pdfua,
             get_rapport_structure=lambda: self._rapport,
             on_aller_au_noeud=self._aller_au_noeud,
+            numeros_fiables=self._numeros_verapdf_fiables,
         )
         self.notebook.AddPage(self.verapdf_panel, "Validation PDF/UA")
 
@@ -213,6 +220,8 @@ class MainFrame(wx.Frame):
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('R'), ID_ANALYSER),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('G'), ID_FIGURE_SUIVANTE),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('E'), ID_FOCUS_ALT),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('Z'), ID_ANNULER),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('Y'), ID_RETABLIR),
         ]
         self.SetAcceleratorTable(wx.AcceleratorTable(entrees))
 
@@ -262,7 +271,13 @@ class MainFrame(wx.Frame):
 
     def _analyser_et_charger(self):
         """Lit la structure du PDF ouvert et remplit arbre + audit."""
-        self._rapport = lire_structure(self.doc._pdf, self.doc.validations)
+        try:
+            textes = executer_avec_attente(
+                self, "Lecture du texte des pages…", self.doc.textes)
+        except Exception:
+            textes = {}       # l'arbre reste utilisable, sans le texte
+        self._rapport = lire_structure(
+            self.doc._pdf, self.doc.validations, textes)
         self.tree_panel.charger_rapport(self._rapport)
         self.audit_panel.charger_rapport(self._rapport)
 
@@ -434,197 +449,235 @@ class MainFrame(wx.Frame):
                     return
                 cible = trouves[dlg.GetSelection()]
 
-        dlg = TableauDialog(self, self.doc._pdf, cible)
+        avant = self.doc.capturer()
+        dlg = TableauDialog(self, self.doc._pdf, cible, self.doc.textes())
         dlg.ShowModal()
         if dlg.a_modifie():
+            self.doc.memoriser(avant, "Corriger un tableau")
             self._marquer_modifie()
             self._analyser_et_charger()
         dlg.Destroy()
 
-    def _sur_artefacts(self, event):
-        """Marque les éléments graphiques décoratifs comme artefacts."""
+    # ------------------------------------------------ modifier et annuler
+    def _executer(self, libelle, operation, par_page=False):
+        """
+        Exécute une opération sous contrôle du texte et du rendu. En cas
+        d'échec, le document revient à son état précédent et on l'explique.
+        Renvoie (réussi, résultat).
+        """
+        methode = self.doc.executer_par_page if par_page else self.doc.executer
+        try:
+            resultat = executer_avec_attente(
+                self, f"{libelle} et contrôle de chaque page…",
+                lambda: methode(libelle, operation))
+        except Exception as e:
+            self._recharger_structure()
+            wx.MessageBox(
+                f"{e}\n\nVotre document n'a pas été modifié.",
+                "Opération annulée", wx.OK | wx.ICON_ERROR)
+            return False, None
+        self._marquer_modifie()
+        self._recharger_structure()
+        return True, resultat
+
+    def _editer(self, libelle, action):
+        """Exécute une petite édition et la rend annulable."""
+        avant = self.doc.capturer()
+        action()
+        self.doc.memoriser(avant, libelle)
+
+    def _rendre_decoratif(self, noeud):
+        from ..core import edition
+        reussi, _ = self._executer(
+            "Rendre un élément décoratif",
+            lambda pdf: edition.marquer_artefact(noeud))
+        if reussi:
+            self._selectionner_chemin(noeud._chemin)
+            announce("Élément rendu décoratif et retiré de l'arbre.")
+
+    def _recharger_structure(self):
+        self._analyser_et_charger()
+        self.props_panel.afficher(None)
+
+    def _selectionner_chemin(self, chemin):
+        """Sélectionne l'élément à cette place, ou le plus proche."""
+        noeud = self._rapport.racine if self._rapport else None
+        if noeud is None:
+            return
+        for rang in (int(r) for r in chemin.split("/") if r):
+            if not noeud.enfants:
+                break
+            noeud = noeud.enfants[min(rang, len(noeud.enfants) - 1)]
+        self._aller_au_noeud(noeud)
+
+    def _annuler_ou_retablir(self, annuler):
+        # Dans un champ de saisie, Ctrl+Z concerne la frappe.
+        champ = wx.Window.FindFocus()
+        if isinstance(champ, wx.TextCtrl) and champ.IsEditable():
+            if annuler and champ.CanUndo():
+                champ.Undo()
+            elif not annuler and champ.CanRedo():
+                champ.Redo()
+            return
         if not self.doc.est_ouvert:
             self._dire_aucun_doc()
             return
-        if not BALISAGE_CONTENU_ACTIF:
-            self._dire_fonction_suspendue()
+        if not (self.doc.libelle_annuler if annuler
+                else self.doc.libelle_retablir):
+            message = "Rien à annuler." if annuler else "Rien à rétablir."
+            self.SetStatusText(message)
+            announce(message)
+            return
+        noeud = self.props_panel._noeud
+        libelle = self.doc.annuler() if annuler else self.doc.retablir()
+        self._marquer_modifie()
+        self._recharger_structure()
+        if self.notebook.GetSelection() == 1:
+            self._selectionner_chemin(noeud._chemin if noeud else "")
+        message = f"{'Annulé' if annuler else 'Rétabli'} : {libelle}"
+        self.SetStatusText(message)
+        announce(message)
+
+    def _sur_ouverture_menu(self, event):
+        for item, mot, libelle in (
+                (self._item_annuler, "&Annuler", self.doc.libelle_annuler),
+                (self._item_retablir, "&Rétablir", self.doc.libelle_retablir)):
+            touche = "Ctrl+Z" if item is self._item_annuler else "Ctrl+Y"
+            detail = f" : {libelle}" if libelle else ""
+            item.SetItemLabel(f"{mot}{detail}\t{touche}")
+        event.Skip()
+
+    def _numeros_verapdf_fiables(self):
+        from ..core.verapdf import verdict_a_jour
+        return self.doc.numeros_du_disque and verdict_a_jour(
+            self.verapdf_panel._dernier_rapport, self.doc.chemin)
+
+    # ------------------------------------------------- images et décorations
+    def _sur_artefacts(self, event):
+        """Fait décider du sort des images et tracés non balisés."""
+        if not self.doc.est_ouvert:
+            self._dire_aucun_doc()
             return
         from ..core import balisage
         if not balisage.est_balise(self.doc._pdf):
             wx.MessageBox(
                 "Ce document n'est pas balisé. Créez d'abord le balisage "
-                "(menu Outils), puis revenez marquer les artefacts.",
-                "Document non balisé", wx.OK | wx.ICON_INFORMATION,
-            )
+                "(menu Outils).",
+                "Document non balisé", wx.OK | wx.ICON_INFORMATION)
             return
-        rep = wx.MessageBox(
-            "La norme PDF/UA exige que tout le contenu d'une page soit soit "
-            "balisé comme contenu réel, soit déclaré décoratif (artefact). "
-            "Les filets, fonds et bordures qui n'apportent aucune "
-            "information doivent être marqués comme artefacts, pour que les "
-            "lecteurs d'écran les ignorent explicitement.\n\n"
-            "TagWright va repérer les éléments purement graphiques et les "
-            "marquer. Le rendu visuel du document n'est pas modifié.\n\n"
-            "Marquer les artefacts maintenant ?",
-            "Marquer les artefacts", wx.YES_NO | wx.ICON_QUESTION,
-        )
-        if rep != wx.YES:
-            return
-        try:
-            r = balisage.marquer_artefacts(self.doc._pdf)
-        except Exception as e:
-            wx.MessageBox(f"Le marquage des artefacts a échoué : {e}",
-                          "Erreur", wx.OK | wx.ICON_ERROR)
-            return
-        self._marquer_modifie()
-        self._analyser_et_charger()
-        if r["artefacts"] == 0:
+        if not self._qualifier_graphiques():
             wx.MessageBox(
-                "Aucun élément graphique à marquer n'a été trouvé. Le "
-                "document ne contient peut-être que du texte, ou ses "
-                "éléments décoratifs sont déjà marqués.",
-                "Rien à marquer", wx.OK | wx.ICON_INFORMATION,
-            )
-            return
-        wx.MessageBox(
-            f"{r['artefacts']} élément(s) graphique(s) marqué(s) comme "
-            f"artefacts sur {r['pages']} page(s).\n\n"
-            "Par prudence, TagWright ne marque que les éléments qu'il peut "
-            "isoler sans risque pour le rendu. Il peut en rester quelques-uns "
-            "non marqués sur des mises en page complexes.\n\n"
-            "Enregistrez le document, puis relancez la validation veraPDF.",
-            "Artefacts marqués", wx.OK | wx.ICON_INFORMATION,
-        )
-        announce(f"{r['artefacts']} artefacts marqués.")
+                "Toutes les images et tous les tracés que TagWright sait lire "
+                "sont déjà balisés ou déclarés décoratifs.\n\n"
+                "Pour rendre décorative une image déjà balisée, sélectionnez-"
+                "la dans l'onglet Structure.",
+                "Rien à décider", wx.OK | wx.ICON_INFORMATION)
+
+    def _qualifier_graphiques(self) -> bool:
+        """Ouvre le dialogue de décision. Faux s'il n'y a rien à décider."""
+        from ..core import balisage
+        from .graphiques_dialog import GraphiquesDialog
+        graphiques = executer_avec_attente(
+            self, "Recherche des images et tracés…",
+            lambda: balisage.graphiques_non_qualifies(self.doc._pdf))
+        if not graphiques:
+            return False
+        with GraphiquesDialog(self, graphiques) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return True
+            decisions = dlg.decisions()
+        reussi, r = self._executer(
+            "Qualifier les images et tracés",
+            lambda pdf: balisage.qualifier_graphiques(pdf, decisions))
+        if reussi:
+            wx.MessageBox(
+                f"{r['figures']} figure(s) ajoutée(s) à l'arbre, à décrire : "
+                "Ctrl+G passe de l'une à l'autre.\n"
+                f"{r['artefacts']} élément(s) décoratif(s).",
+                "Décisions appliquées", wx.OK | wx.ICON_INFORMATION)
+        return True
 
     def _sur_creer_balisage(self, event):
-        """
-        Crée le balisage. Gère trois situations :
-          - aucun socle : on crée le socle, puis on propose le contenu ;
-          - socle présent mais contenu non balisé : on propose directement
-            de baliser le contenu (cas d'un document repris en cours) ;
-          - déjà entièrement balisé : rien à faire ici.
-        """
+        """Balise les pages qui ne le sont pas, ou propose des titres."""
         if not self.doc.est_ouvert:
             self._dire_aucun_doc()
             return
         from ..core import balisage
 
         etat = balisage.etat_balisage(self.doc._pdf)
-
-        # Cas 3 : déjà balisé, contenu compris.
-        if etat["socle"] and etat["contenu_balise"]:
-            nb_titres = etat.get("nb_titres", 0)
-            if nb_titres == 0:
-                # Document balisé mais sans aucun titre : on peut l'améliorer
-                # en détectant les titres d'après les tailles de police.
-                rep = wx.MessageBox(
-                    f"Ce document est balisé ({etat['nb_elements']} "
-                    "éléments), mais il ne contient aucun titre : tous les "
-                    "éléments sont des paragraphes. Un lecteur d'écran ne "
-                    "peut donc pas naviguer de section en section.\n\n"
-                    "TagWright peut détecter les titres d'après les tailles "
-                    "de police et requalifier les éléments concernés. Le "
-                    "contenu du document n'est pas modifié : seuls les rôles "
-                    "changent.\n\n"
-                    "Détecter et appliquer les titres maintenant ?",
-                    "Améliorer le balisage", wx.YES_NO | wx.ICON_QUESTION,
-                )
-                if rep == wx.YES:
-                    self._executer_amelioration_roles()
-                return
-
+        if etat["contenu_balise"] and etat["nb_titres"] == 0:
+            rep = wx.MessageBox(
+                f"Ce document est balisé ({etat['nb_elements']} éléments), "
+                "mais sans aucun titre. Un lecteur d'écran ne peut donc pas "
+                "naviguer de section en section.\n\n"
+                "TagWright peut transformer en titres les paragraphes écrits "
+                "en plus grand. Seuls des rôles changent, et Ctrl+Z annule."
+                "\n\nDétecter les titres maintenant ?",
+                "Améliorer le balisage", wx.YES_NO | wx.ICON_QUESTION)
+            if rep == wx.YES:
+                self._executer_amelioration_roles()
+            return
+        if etat["contenu_balise"] \
+                and etat["pages_marquees"] == etat["total_pages"]:
             wx.MessageBox(
                 f"Ce document est déjà balisé : {etat['nb_elements']} "
-                f"élément(s) de structure, dont {nb_titres} titre(s), sur "
-                f"{etat['pages_marquees']} page(s) marquée(s).\n\n"
-                "Pour l'améliorer, utilisez l'onglet Structure (ajuster les "
-                "rôles, ajouter des descriptions) et l'audit.",
-                "Document déjà balisé", wx.OK | wx.ICON_INFORMATION,
-            )
+                f"élément(s), dont {etat['nb_titres']} titre(s).\n\n"
+                "Pour l'améliorer, utilisez l'onglet Structure et l'audit.",
+                "Document déjà balisé", wx.OK | wx.ICON_INFORMATION)
             return
 
-        if not BALISAGE_CONTENU_ACTIF:
-            self._dire_fonction_suspendue()
-            return
-
-        # Cas 2 : le socle existe mais le contenu n'est pas balisé.
-        if etat["socle"] and not etat["contenu_balise"]:
-            rep = wx.MessageBox(
-                "Ce document possède déjà le socle de balisage, mais son "
-                "contenu n'est pas encore relié à la structure.\n\n"
-                "TagWright peut baliser le contenu : chaque bloc de texte "
-                "sera rattaché à un élément de structure (paragraphe). Vous "
-                "ajusterez ensuite les rôles dans l'onglet Structure.\n\n"
-                "Baliser le contenu maintenant ?",
-                "Baliser le contenu", wx.YES_NO | wx.ICON_QUESTION,
-            )
-            if rep != wx.YES:
-                return
-            self._executer_marquage_contenu()
-            return
-
-        # Cas 1 : aucun socle.
+        reste = etat["total_pages"] - etat["pages_marquees"]
         rep = wx.MessageBox(
-            "Ce document n'est pas balisé : il n'a aucune structure "
-            "accessible.\n\n"
-            "TagWright va créer le socle d'un document balisé (déclaration, "
-            "racine de structure, table des parents, éléments de page). "
-            "C'est la fondation indispensable ; le contenu lui-même sera "
-            "balisé juste après.\n\n"
-            "Créer le socle de balisage maintenant ?",
-            "Créer le balisage", wx.YES_NO | wx.ICON_QUESTION,
-        )
+            f"{reste} page(s) sur {etat['total_pages']} ne sont pas balisées."
+            "\n\n"
+            "TagWright va regrouper leur texte en paragraphes et proposer des "
+            "titres d'après la taille des caractères. Listes, tableaux et "
+            "liens ne sont pas encore reconnus : ils deviennent des "
+            "paragraphes.\n\n"
+            "Cette fonction est expérimentale. TagWright compare chaque page "
+            "avant et après : si le texte ou l'apparence change, la page est "
+            "laissée intacte. Ctrl+Z annule l'opération.\n\n"
+            "Créer le balisage maintenant ?",
+            "Créer le balisage (expérimental)", wx.YES_NO | wx.ICON_QUESTION)
         if rep != wx.YES:
             return
-
-        try:
-            rapport = balisage.creer_socle(self.doc._pdf)
-        except Exception as e:
-            wx.MessageBox(f"La création du balisage a échoué : {e}",
-                          "Erreur", wx.OK | wx.ICON_ERROR)
+        langue = self._demander_langue()
+        if langue is None:
             return
+        self._executer_marquage_contenu(langue)
 
-        anomalies = balisage.verifier_socle(self.doc._pdf)
-        self._marquer_modifie()
-
-        if anomalies:
-            self._analyser_et_charger()
-            wx.MessageBox(
-                "Le socle a été créé mais des anomalies subsistent :\n\n"
-                + "\n".join(f"• {a}" for a in anomalies),
-                "Socle créé avec réserves", wx.OK | wx.ICON_WARNING,
-            )
-            return
-
-        rep2 = wx.MessageBox(
-            f"Socle de balisage créé sur {rapport['pages']} page(s).\n\n"
-            "TagWright peut maintenant baliser le contenu : chaque bloc de "
-            "texte sera relié à un élément de structure (paragraphe).\n\n"
-            "Ce balisage est volontairement simple à ce stade : tous les "
-            "blocs deviennent des paragraphes. Vous pourrez ensuite ajuster "
-            "les rôles (titres, etc.) dans l'onglet Structure.\n\n"
-            "Baliser le contenu maintenant ?",
-            "Baliser le contenu", wx.YES_NO | wx.ICON_QUESTION,
-        )
-        if rep2 == wx.YES:
-            self._executer_marquage_contenu()
-        else:
-            self._analyser_et_charger()
-            announce("Socle de balisage créé. Vous pourrez baliser le "
-                     "contenu plus tard par le même menu.")
+    def _demander_langue(self):
+        """
+        Langue du document : celle des métadonnées, sinon on la demande. Une
+        langue supposée ferait lire le texte avec une mauvaise prononciation.
+        Renvoie None si l'utilisateur renonce, "" s'il ne sait pas.
+        """
+        langue = self.metadata_panel.champ_langue.GetValue().strip()
+        if langue:
+            return langue
+        choix = [("Français", "fr-FR"), ("Anglais (États-Unis)", "en-US"),
+                 ("Anglais (Royaume-Uni)", "en-GB"), ("Espagnol", "es-ES"),
+                 ("Allemand", "de-DE"), ("Italien", "it-IT"),
+                 ("Portugais", "pt-PT"), ("Néerlandais", "nl-NL"),
+                 ("Arabe", "ar"), ("Wolof", "wo"),
+                 ("Autre langue : je l'indiquerai dans les métadonnées", "")]
+        with wx.SingleChoiceDialog(
+                self, "Quelle est la langue principale du document ?",
+                "Langue du document", [nom for nom, _ in choix]) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return None
+            langue = choix[dlg.GetSelection()][1]
+        if langue:
+            self.metadata_panel.champ_langue.SetValue(langue)
+        return langue
 
     def _executer_amelioration_roles(self):
         """Détecte les titres et requalifie les éléments d'un document balisé."""
         from ..core import balisage
-        try:
-            r = balisage.ameliorer_roles(self.doc._pdf)
-        except Exception as e:
-            wx.MessageBox(f"L'amélioration a échoué : {e}",
-                          "Erreur", wx.OK | wx.ICON_ERROR)
+        reussi, r = self._executer(
+            "Détecter les titres", balisage.ameliorer_roles)
+        if not reussi:
             return
-        self._marquer_modifie()
-        self._analyser_et_charger()
 
         if r["modifies"] == 0:
             wx.MessageBox(
@@ -656,70 +709,40 @@ class MainFrame(wx.Frame):
         )
         announce(f"{r['modifies']} titres détectés et appliqués.")
 
-    def _executer_marquage_contenu(self):
-        """Balise le contenu de toutes les pages, avec détection des titres."""
+    def _executer_marquage_contenu(self, langue):
+        """Balise le texte sous contrôle, puis fait décider des images."""
         from ..core import balisage
-        try:
-            r = balisage.baliser_avec_titres(self.doc._pdf)
-        except Exception as e:
-            self._analyser_et_charger()
-            wx.MessageBox(f"Le balisage du contenu a échoué : {e}",
-                          "Erreur", wx.OK | wx.ICON_ERROR)
-            return
-        self._marquer_modifie()
-        self._analyser_et_charger()
-        if r["segments"] == 0:
-            wx.MessageBox(
-                "Aucun bloc de texte à baliser n'a été trouvé. Les pages sont "
-                "peut-être déjà marquées, ou le document ne contient pas de "
-                "texte (document scanné, par exemple).",
-                "Rien à baliser", wx.OK | wx.ICON_INFORMATION,
-            )
+
+        def operation(pdf, exclues):
+            balisage.creer_socle(pdf, langue)
+            return balisage.baliser_avec_titres(pdf, exclues)
+
+        reussi, r = self._executer(
+            "Créer le balisage", operation, par_page=True)
+        if not reussi:
             return
 
-        # Marquer les éléments graphiques restants comme artefacts : la norme
-        # exige que tout le contenu soit soit balisé, soit déclaré décoratif.
-        try:
-            art = balisage.marquer_artefacts(self.doc._pdf)
-        except Exception:
-            art = {"artefacts": 0}
-
-        # Détail des rôles attribués, du plus structurant au moins.
         ordre = ["H1", "H2", "H3", "H4", "H5", "H6", "P"]
-        detail = ", ".join(
-            f"{r['roles'][role]} {role}" for role in ordre
-            if role in r["roles"]
-        )
-        info_tailles = ""
-        if r.get("corps") is not None and r.get("niveaux"):
-            corres = ", ".join(
-                f"{taille} pt → {role}"
-                for taille, role in sorted(r["niveaux"].items(), reverse=True)
-            )
-            info_tailles = (
-                f"\n\nDétection des titres par taille de police :\n"
-                f"corps du texte à {r['corps']} pt ; {corres}."
-            )
-
-        info_artefacts = ""
-        if art.get("artefacts"):
-            info_artefacts = (
-                f"\n\n{art['artefacts']} élément(s) graphique(s) "
-                "(filets, fonds décoratifs) marqué(s) comme artefacts, pour "
-                "que les lecteurs d'écran les ignorent."
-            )
-
-        wx.MessageBox(
-            f"{r['segments']} élément(s) balisé(s) sur {r['pages']} page(s) :\n"
-            f"{detail}.{info_tailles}{info_artefacts}\n\n"
-            "Cette détection est une aide, pas une vérité : relisez la "
-            "structure et corrigez les rôles qui ne conviennent pas dans "
-            "l'onglet Structure.\n\n"
-            "Enregistrez le document pour conserver ce travail.",
-            "Contenu balisé", wx.OK | wx.ICON_INFORMATION,
-        )
-        announce(f"{r['segments']} éléments balisés, dont "
-                 f"{sum(n for role, n in r['roles'].items() if role.startswith('H'))} titres.")
+        detail = ", ".join(f"{r['roles'][role]} {role}" for role in ordre
+                           if role in r["roles"])
+        if r["segments"]:
+            message = (f"{r['segments']} élément(s) créé(s) : {detail}.\n\n"
+                       "Relisez l'arbre et corrigez les rôles qui ne "
+                       "conviennent pas : la détection est une aide.")
+        else:
+            message = ("Aucun texte à baliser n'a été trouvé. Le document est "
+                       "peut-être une image numérisée : il faut alors une "
+                       "reconnaissance de caractères.")
+        if r["refus"]:
+            message += (f"\n\n{len(r['refus'])} page(s) laissée(s) intacte(s) "
+                        "et NON balisée(s) :\n"
+                        + "\n".join(f"page {n} : {raison}"
+                                    for n, raison in r["refus"][:10]))
+            if len(r["refus"]) > 10:
+                message += f"\net {len(r['refus']) - 10} autre(s)."
+        wx.MessageBox(message, "Balisage du texte",
+                      wx.OK | wx.ICON_INFORMATION)
+        self._qualifier_graphiques()
 
     def _sur_rolemap(self, event):
         """Ouvre le dialogue de correction des types de structure non standard."""
@@ -727,9 +750,11 @@ class MainFrame(wx.Frame):
             self._dire_aucun_doc()
             return
         from .rolemap_dialog import RoleMapDialog
+        avant = self.doc.capturer()
         dlg = RoleMapDialog(self, self.doc._pdf, self._rapport.racine)
         dlg.ShowModal()
         if dlg.a_modifie():
+            self.doc.memoriser(avant, "Corriger les types non standard")
             self._marquer_modifie()
         dlg.Destroy()
 
@@ -753,7 +778,8 @@ class MainFrame(wx.Frame):
         from ..core import metadata
         if not self.doc.est_ouvert:
             raise RuntimeError("Aucun document ouvert.")
-        metadata.definir_marqueur_pdfua(self.doc._pdf, 1)
+        self._editer("Ajouter le marqueur PDF/UA",
+                     lambda: metadata.definir_marqueur_pdfua(self.doc._pdf, 1))
         self._marquer_modifie()
 
     def _chemin_pdf_enregistre(self):
@@ -947,10 +973,11 @@ class MainFrame(wx.Frame):
             "TagWright\n"
             "Éditeur de PDF accessible, pensé pour NVDA dès le départ.\n\n"
             f"Version {__version__}. On peut "
-            "ajouter les textes alternatifs, changer les rôles, marquer des "
-            "images comme décoratives, sur les PDF déjà balisés.\n"
+            "ajouter les textes alternatifs, changer les rôles et déclarer "
+            "des éléments décoratifs.\n"
             "Référentiel : WCAG 2.2 AA + PDF/UA.\n"
-            "Le balisage automatique des PDF non balisés est suspendu.\n\n"
+            "Le balisage automatique est expérimental : relisez son résultat."
+            "\n\n"
             "Licence Apache 2.0.",
             "À propos de TagWright",
             wx.OK | wx.ICON_INFORMATION,
@@ -1002,18 +1029,6 @@ class MainFrame(wx.Frame):
         if avertissements:
             wx.MessageBox("\n\n".join(avertissements), "Avertissement",
                           wx.OK | wx.ICON_WARNING)
-
-    def _dire_fonction_suspendue(self):
-        wx.MessageBox(
-            "Cette fonction est suspendue dans cette version.\n\n"
-            "Des essais ont montré qu'elle pouvait déplacer ou altérer le "
-            "texte de certains documents, et déclarer décoratives des images "
-            "qui portent une information. Elle reviendra avec un nouveau "
-            "moteur qui contrôlera chaque page.\n\n"
-            "Votre document n'a pas été modifié.",
-            "Fonction suspendue", wx.OK | wx.ICON_INFORMATION,
-        )
-        announce("Fonction suspendue. Document non modifié.")
 
     def _dire_aucun_doc(self):
         wx.MessageBox("Aucun PDF n'est ouvert.", "Information",

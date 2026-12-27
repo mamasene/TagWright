@@ -1,854 +1,1021 @@
 """
-Création de balisage pour les PDF non balisés — étape 1 : le socle.
+Création du balisage d'un PDF, sans jamais en changer le rendu.
 
-Un PDF « balisé » (tagged PDF) repose sur plusieurs pièces qui doivent être
-cohérentes entre elles :
+Un PDF balisé repose sur des pièces qui doivent rester cohérentes :
 
-  - MarkInfo /Marked true : déclare que le document est balisé ;
-  - StructTreeRoot : la racine de l'arbre de structure, dans le catalogue ;
-  - un élément de groupement (Document) sous la racine — la norme interdit de
-    placer du contenu directement sous StructTreeRoot ;
-  - ParentTree : un arbre de nombres qui, pour chaque page, donne la liste des
-    éléments de structure correspondant aux MCID de cette page. C'est l'index
-    inverse qu'utilisent les technologies d'assistance ;
-  - StructParents sur chaque page : la clé de cette page dans le ParentTree ;
-  - ParentTreeNextKey : la prochaine clé libre du ParentTree.
+  - MarkInfo /Marked : déclare que le document est balisé ;
+  - StructTreeRoot : la racine de l'arbre de structure, qui contient un
+    élément Document (la norme interdit de placer du contenu sous la racine) ;
+  - dans le flux des pages, des séquences marquées, chacune avec un numéro
+    (MCID) propre à la page ;
+  - ParentTree : l'index inverse, qui donne l'élément de chaque MCID.
 
-Sans ParentTree cohérent, les lecteurs d'écran et les validateurs considèrent
-le document comme invalide, même si l'arbre paraît correct.
+Principe : on travaille sur la liste des instructions du flux (voir contenu.py)
+et on ne fait qu'y INSÉRER des opérateurs de marquage. Aucune instruction
+existante n'est changée, déplacée ni découpée. Un paragraphe écrit en plusieurs
+endroits du flux devient un seul élément, relié à plusieurs MCID.
 
-Ce module pose ce socle. Le balisage du contenu lui-même (association des
-MCID aux éléments) viendra dans une étape ultérieure.
+La détection des titres et des paragraphes est une aide : TagWright propose,
+l'auditeur décide.
 """
 
 import re
+from collections import Counter
+from dataclasses import dataclass, field
 
 import pikepdf
-from pikepdf import Name, Dictionary, Array
+from pikepdf import Array, Dictionary, Name, Operator
+
+from . import contenu
+from .contenu import PageNonTraitable
 
 
 class BalisageError(Exception):
     """Erreur lors de la création du balisage."""
 
 
+GROUPEMENTS = {"Document", "Part", "Sect", "Div", "Art", "NonStruct"}
+
+
+# --------------------------------------------------------------------- socle
+
 def est_balise(pdf: pikepdf.Pdf) -> bool:
     """Vrai si le document possède déjà un arbre de structure."""
-    try:
-        return "/StructTreeRoot" in pdf.Root
-    except Exception:
-        return False
+    return "/StructTreeRoot" in pdf.Root
 
 
-def creer_socle(pdf: pikepdf.Pdf, langue: str = None) -> dict:
+def _exiger_socle(pdf):
+    if not est_balise(pdf):
+        raise BalisageError(
+            "Le document n'a pas de socle de balisage. Créez-le d'abord.")
+
+
+def creer_socle(pdf: pikepdf.Pdf, langue: str | None = None) -> dict:
     """
     Crée le socle d'un PDF balisé sur un document qui n'en a pas.
 
-    Pose : MarkInfo, StructTreeRoot, un élément Document, un ParentTree vide
-    mais valide, et un StructParents sur chaque page.
+    La langue n'est écrite que si elle est fournie. On ne la suppose jamais :
+    une langue fausse fait lire le document avec la mauvaise prononciation, et
+    masque l'erreur « langue absente ».
 
-    Renvoie un petit rapport : {'pages': n, 'deja_balise': bool}.
-    Ne fait rien (et le signale) si le document est déjà balisé.
+    Renvoie {'pages': n, 'deja_balise': bool}.
     """
     if est_balise(pdf):
         return {"deja_balise": True, "pages": len(pdf.pages)}
 
-    # 1. Déclarer le document comme balisé.
-    pdf.Root.MarkInfo = Dictionary(Marked=True)
+    if not isinstance(pdf.Root.get("/MarkInfo"), Dictionary):
+        pdf.Root.MarkInfo = Dictionary()
+    pdf.Root.MarkInfo.Marked = True
+    if langue and langue.strip():
+        pdf.Root.Lang = pikepdf.String(langue.strip())
 
-    # 2. Langue du document (exigée par PDF/UA). On la pose si fournie ou
-    #    si elle manque, sans écraser une valeur existante.
-    if langue:
-        pdf.Root.Lang = pikepdf.String(langue)
-    elif "/Lang" not in pdf.Root:
-        pdf.Root.Lang = pikepdf.String("fr-FR")
-
-    # 3. Élément de groupement racine : Document.
-    #    La norme interdit de placer du contenu directement sous la racine
-    #    de structure ; il faut un élément de groupement au-dessus.
-    elem_document = pdf.make_indirect(Dictionary(
-        Type=Name.StructElem,
-        S=Name.Document,
-        K=Array([]),
-    ))
-
-    # 4. ParentTree : arbre de nombres. Une entrée par page, chaque entrée
-    #    étant un tableau (vide pour l'instant) des éléments de structure
-    #    correspondant aux MCID de la page.
     nums = Array()
-    for index_page, page in enumerate(pdf.pages):
-        # StructParents = clé de la page dans le ParentTree.
-        page.StructParents = index_page
-        nums.append(index_page)
-        # Tableau des parents par MCID : vide tant qu'aucun contenu n'est
-        # marqué. Il sera rempli à l'étape de balisage du contenu.
+    for index, page in enumerate(pdf.pages):
+        page.obj.StructParents = index
+        nums.append(index)
         nums.append(pdf.make_indirect(Array([])))
+        if "/Annots" in page.obj:
+            # Tabulation dans l'ordre de la structure (exigence PDF/UA).
+            page.obj.Tabs = Name.S
 
-    parent_tree = pdf.make_indirect(Dictionary(Nums=nums))
-
-    # 5. Racine de l'arbre de structure.
-    struct_root = pdf.make_indirect(Dictionary(
+    racine = pdf.make_indirect(Dictionary(
         Type=Name.StructTreeRoot,
-        K=Array([elem_document]),
-        ParentTree=parent_tree,
+        ParentTree=pdf.make_indirect(Dictionary(Nums=nums)),
         ParentTreeNextKey=len(pdf.pages),
     ))
-    # Rattacher le Document à sa racine (entrée /P, le parent).
-    elem_document.P = struct_root
-
-    pdf.Root.StructTreeRoot = struct_root
-
+    racine.K = Array([pdf.make_indirect(Dictionary(
+        Type=Name.StructElem, S=Name.Document, P=racine, K=Array([])))])
+    pdf.Root.StructTreeRoot = racine
     return {"deja_balise": False, "pages": len(pdf.pages)}
+
+
+def _role(element, role_map=None) -> str:
+    role = contenu.nom(element.get("/S"))
+    vus: set = set()
+    while role_map and role in role_map and role not in vus:
+        vus.add(role)
+        role = role_map[role]
+    return role
 
 
 def etat_balisage(pdf: pikepdf.Pdf) -> dict:
     """
-    Diagnostique précisément l'état de balisage du document.
+    Distingue trois situations : aucun socle, socle sans contenu balisé,
+    contenu balisé.
 
-    Trois situations doivent être distinguées, car elles appellent des
-    actions différentes :
-      - pas de socle : le document n'a aucune structure ;
-      - socle présent mais contenu non balisé : la structure existe mais
-        aucun contenu n'y est rattaché (arbre vide, ou pas de marqueurs
-        MCID dans les pages) ;
-      - contenu balisé : des éléments de structure référencent du contenu.
-
-    Renvoie {'socle': bool, 'contenu_balise': bool, 'nb_elements': int,
-             'pages_marquees': int, 'total_pages': int}.
+    Renvoie {'socle', 'contenu_balise', 'nb_elements', 'nb_titres',
+             'pages_marquees', 'total_pages'}.
     """
-    resultat = {
-        "socle": False,
-        "contenu_balise": False,
-        "nb_elements": 0,
-        "nb_titres": 0,
-        "pages_marquees": 0,
-        "total_pages": len(pdf.pages),
-    }
-    if not est_balise(pdf):
+    from .rolemap import lire_role_map
+    resultat = {"socle": est_balise(pdf), "contenu_balise": False,
+                "nb_elements": 0, "nb_titres": 0, "pages_marquees": 0,
+                "total_pages": len(pdf.pages)}
+    if not resultat["socle"]:
         return resultat
-    resultat["socle"] = True
 
-    # Compter les éléments sous la racine de structure, et parmi eux les
-    # titres : un document balisé sans aucun titre peut être amélioré par la
-    # détection automatique, même si son contenu est déjà marqué.
-    try:
-        sr = pdf.Root.StructTreeRoot
-        k = sr.get("/K")
-        if k is not None:
-            racines = k if isinstance(k, pikepdf.Array) else [k]
-            for r in racines:
-                if isinstance(r, pikepdf.Dictionary):
-                    enfants = r.get("/K")
-                    if isinstance(enfants, pikepdf.Array):
-                        resultat["nb_elements"] += len(enfants)
-                        for i in range(len(enfants)):
-                            e = enfants[i]
-                            if isinstance(e, pikepdf.Dictionary):
-                                role = str(e.get("/S") or "").lstrip("/")
-                                if re.fullmatch(r"H[1-6]?", role):
-                                    resultat["nb_titres"] += 1
-                    elif enfants is not None:
-                        resultat["nb_elements"] += 1
-    except Exception:
-        pass
+    role_map = lire_role_map(pdf)
 
-    # Compter les pages contenant réellement des marqueurs de contenu.
-    for page in pdf.pages:
-        try:
-            contenu = page.Contents.read_bytes()
-            if b"BDC" in contenu:
-                resultat["pages_marquees"] += 1
-        except Exception:
-            continue
+    def compter(element, profondeur=0):
+        for k in contenu.enfants_structure(element):
+            if isinstance(k, Dictionary) and "/S" in k and profondeur < 200:
+                role = _role(k, role_map)
+                resultat["nb_elements"] += role != "Document"
+                resultat["nb_titres"] += bool(re.fullmatch("H[1-6]?", role))
+                compter(k, profondeur + 1)
 
-    resultat["contenu_balise"] = (
-        resultat["nb_elements"] > 0 and resultat["pages_marquees"] > 0
-    )
+    compter(pdf.Root.StructTreeRoot)
+    resultat["pages_marquees"] = sum(
+        _page_reliee(pdf, page) for page in pdf.pages)
+    resultat["contenu_balise"] = bool(
+        resultat["nb_elements"] and resultat["pages_marquees"])
     return resultat
 
 
 def verifier_socle(pdf: pikepdf.Pdf) -> list:
-    """
-    Contrôle la cohérence du socle et renvoie la liste des anomalies
-    trouvées (liste vide si tout est correct). Utile comme garde-fou et
-    pour les tests.
-    """
+    """Anomalies du socle (liste vide si tout est correct)."""
     anomalies = []
-
     mark = pdf.Root.get("/MarkInfo")
-    if not (isinstance(mark, pikepdf.Dictionary) and bool(mark.get("/Marked"))):
+    if not (isinstance(mark, Dictionary) and bool(mark.get("/Marked"))):
         anomalies.append("MarkInfo/Marked absent ou faux")
-
-    sr = pdf.Root.get("/StructTreeRoot")
-    if sr is None:
-        anomalies.append("StructTreeRoot absent")
-        return anomalies
-
-    if sr.get("/Type") != Name.StructTreeRoot:
+    racine = pdf.Root.get("/StructTreeRoot")
+    if racine is None:
+        return anomalies + ["StructTreeRoot absent"]
+    if racine.get("/Type") != Name.StructTreeRoot:
         anomalies.append("StructTreeRoot sans /Type correct")
-
-    k = sr.get("/K")
-    if k is None:
+    if racine.get("/K") is None:
         anomalies.append("StructTreeRoot sans /K (aucun élément racine)")
-
-    pt = sr.get("/ParentTree")
-    if pt is None:
+    arbre = racine.get("/ParentTree")
+    if arbre is None:
         anomalies.append("ParentTree absent")
-    else:
-        nums = pt.get("/Nums")
-        if nums is None:
-            anomalies.append("ParentTree sans /Nums")
-        else:
-            # Le tableau Nums alterne clé, valeur : sa longueur est paire.
-            if len(nums) % 2 != 0:
-                anomalies.append("ParentTree/Nums mal formé (longueur impaire)")
-
-    if sr.get("/ParentTreeNextKey") is None:
+    elif "/Nums" not in arbre and "/Kids" not in arbre:
+        anomalies.append("ParentTree sans /Nums")
+    elif "/Nums" in arbre and len(arbre.Nums) % 2:
+        anomalies.append("ParentTree/Nums mal formé (longueur impaire)")
+    if racine.get("/ParentTreeNextKey") is None:
         anomalies.append("ParentTreeNextKey absent")
-
-    # Chaque page doit avoir un StructParents.
     for i, page in enumerate(pdf.pages):
-        if page.get("/StructParents") is None:
+        if page.obj.get("/StructParents") is None:
             anomalies.append(f"Page {i + 1} sans StructParents")
-
     return anomalies
 
 
-# --------------------------------------------------------------------------
-# Étape 2 : marquage du contenu.
-#
-# Baliser réellement un PDF suppose deux opérations coordonnées :
-#
-#   1. Dans le FLUX DE CONTENU de la page, entourer chaque morceau de contenu
-#      d'une séquence marquée :
-#          /P <</MCID 0>> BDC   … contenu …   EMC
-#      Le MCID est un identifiant local à la page, qui commence à 0 et
-#      s'incrémente. C'est lui qui relie le contenu visible à sa balise.
-#
-#   2. Dans l'ARBRE DE STRUCTURE, créer un élément (StructElem) par morceau,
-#      qui référence la page (/Pg) et le MCID correspondant (/K). Ces éléments
-#      doivent aussi être inscrits dans le ParentTree de la page, à l'index
-#      correspondant à leur MCID.
-#
-# Les deux doivent rester parfaitement cohérents : un MCID présent dans le
-# flux sans entrée correspondante dans le ParentTree (ou l'inverse) rend le
-# document invalide.
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- ParentTree
 
-import re
+def _arbre_parents(pdf) -> pikepdf.NumberTree:
+    racine = pdf.Root.StructTreeRoot
+    if "/ParentTree" not in racine:
+        racine.ParentTree = pdf.make_indirect(Dictionary(Nums=Array([])))
+    return pikepdf.NumberTree(racine.ParentTree)
 
 
-def _blocs_texte(contenu: bytes):
+def _parents_page(pdf, page):
+    """Tableau des éléments de la page, ou None."""
+    cle = page.obj.get("/StructParents")
+    if cle is None:
+        return None
+    try:
+        valeur = _arbre_parents(pdf)[int(cle)]
+    except (KeyError, IndexError):
+        return None
+    return valeur if isinstance(valeur, Array) else None
+
+
+def _page_reliee(pdf, page) -> bool:
+    """Vrai si l'arbre de structure référence du contenu de cette page."""
+    parents = _parents_page(pdf, page)
+    return parents is not None and any(
+        isinstance(parents[i], Dictionary) for i in range(len(parents)))
+
+
+def _inscrire_parents(pdf, page, elements: dict):
+    """Inscrit {mcid: élément} dans le ParentTree."""
+    parents = _parents_page(pdf, page)
+    valeurs = [] if parents is None else [
+        parents[i] for i in range(len(parents))]
+    for mcid, element in elements.items():
+        while len(valeurs) <= mcid:
+            valeurs.append(None)
+        valeurs[mcid] = element
+
+    racine = pdf.Root.StructTreeRoot
+    arbre = _arbre_parents(pdf)
+    if page.obj.get("/StructParents") is None:
+        cles = [int(c) for c in arbre]
+        page.obj.StructParents = max(
+            [int(racine.get("/ParentTreeNextKey") or 0)]
+            + [c + 1 for c in cles])
+    cle = int(page.obj.StructParents)
+    arbre[cle] = pdf.make_indirect(Array(valeurs))
+    racine.ParentTreeNextKey = max(
+        int(racine.get("/ParentTreeNextKey") or 0), cle + 1)
+
+
+# ------------------------------------------------- regroupement en paragraphes
+
+@dataclass
+class _Ligne:
+    """Des affichages consécutifs posés sur une même ligne."""
+    elements: list
+    direction: tuple
+    hauteur: float          # position de la ligne de base
+    debut: float
+    fin: float
+    taille: float
+    gras: bool
+
+    @property
+    def texte(self):
+        return contenu.assembler([e.affichage for e in self.elements])
+
+
+@dataclass
+class Bloc:
+    """Un paragraphe ou un titre : une ou plusieurs lignes."""
+    elements: list = field(default_factory=list)
+    lignes: int = 0
+
+    @property
+    def affichages(self):
+        return [e.affichage for e in self.elements]
+
+    @property
+    def texte(self):
+        return contenu.assembler(self.affichages)
+
+    @property
+    def taille(self):
+        return contenu.taille_dominante(self.affichages)
+
+
+_PUCE = re.compile(
+    r"^\s*([•◦▪‣●○■□–—\-*\uf0b7]|\d{1,3}[.)]|[a-zA-Z][.)])(\s|$)")
+
+
+def _lignes(elements) -> tuple:
     """
-    Repère les blocs de texte (BT … ET) dans un flux de contenu.
-
-    Renvoie une liste de tuples (debut, fin) en octets, où debut est l'index
-    du « BT » et fin l'index juste après le « ET ».
+    Réunit les affichages d'une même ligne, dans l'ordre du flux. L'écriture
+    de droite à gauche est admise : la suite peut être posée avant le début.
+    Renvoie (lignes, affichages blancs qui ne suivent aucune ligne).
     """
-    positions = []
-    for m in re.finditer(rb'\bBT\b.*?\bET\b', contenu, flags=re.DOTALL):
-        positions.append((m.start(), m.end()))
-    return positions
+    lignes: list = []
+    blancs: list = []
+    for e in elements:
+        if e.affichage.vide:
+            # Une espace isolée suit la ligne en cours, sans l'influencer.
+            (lignes[-1].elements if lignes else blancs).append(e)
+            continue
+        visibles = [c for c in e.affichage.caracteres if c.texte.strip()]
+        reperes = [contenu.reperes_ligne(c) for c in visibles]
+        nouvelle = _Ligne(
+            [e], (visibles[0].cos, visibles[0].sin), reperes[0][2],
+            min(r[0] for r in reperes), max(r[1] for r in reperes),
+            max(c.taille for c in visibles), all(c.gras for c in visibles))
+        if lignes and _meme_ligne(lignes[-1], nouvelle):
+            ligne = lignes[-1]
+            ligne.elements.append(e)
+            ligne.debut = min(ligne.debut, nouvelle.debut)
+            ligne.fin = max(ligne.fin, nouvelle.fin)
+            ligne.gras = ligne.gras and nouvelle.gras
+            if nouvelle.taille > ligne.taille:
+                ligne.taille, ligne.hauteur = nouvelle.taille, nouvelle.hauteur
+        else:
+            lignes.append(nouvelle)
+    return lignes, blancs
 
 
-def marquer_contenu_page(pdf: pikepdf.Pdf, index_page: int,
-                         role: str = "P") -> int:
+def _meme_ligne(a: _Ligne, b: _Ligne) -> bool:
+    if a.direction != b.direction:
+        return False
+    grande, petite = max(a.taille, b.taille), min(a.taille, b.taille)
+    # Un exposant ou un indice, plus petit, est décalé de la ligne.
+    tolerance = 0.75 if petite < 0.85 * grande else 0.5
+    if abs(a.hauteur - b.hauteur) >= tolerance * grande:
+        return False
+    # Après une puce ou un numéro, le texte commence plus loin.
+    vide = 4 if len(a.texte) <= 4 and _PUCE.match(a.texte) else 1.2
+    return -grande < b.debut - a.fin < vide * grande or \
+        -grande < a.debut - b.fin < vide * grande
+
+
+def _regrouper(elements) -> tuple:
     """
-    Marque chaque bloc de texte d'une page et crée les balises correspondantes.
+    Regroupe les textes d'une page en blocs, dans l'ordre du flux.
 
-    Étape 2 (mécanisme) : un élément de structure par bloc de texte, avec le
-    rôle donné (P par défaut). Le découpage fin (titres vs paragraphes) sera
-    ajouté ensuite.
-
-    Renvoie le nombre de blocs marqués.
+    Une ligne prolonge le paragraphe si elle est juste dessous, avec la même
+    taille, la même graisse et la même marge, et ne commence pas par une puce.
+    Renvoie (blocs, affichages blancs restés seuls).
     """
-    if not est_balise(pdf):
-        raise BalisageError(
-            "Le document n'a pas de socle de balisage. Créez-le d'abord."
-        )
-
-    page = pdf.pages[index_page]
-    contenu = page.Contents.read_bytes()
-
-    # Garde-fou : ne jamais marquer deux fois la même page. Un double
-    # marquage créerait des MCID en double et casserait la cohérence entre
-    # le flux et la table des parents.
-    if b"BDC" in contenu:
-        return 0
-
-    blocs = _blocs_texte(contenu)
-    if not blocs:
-        return 0
-
-    # Reconstruire le flux en insérant les marqueurs autour de chaque bloc.
-    morceaux = []
-    curseur = 0
-    for mcid, (debut, fin) in enumerate(blocs):
-        morceaux.append(contenu[curseur:debut])
-        ouverture = f"/{role} <</MCID {mcid}>> BDC\n".encode("latin-1")
-        morceaux.append(ouverture)
-        morceaux.append(contenu[debut:fin])
-        morceaux.append(b"\nEMC\n")
-        curseur = fin
-    morceaux.append(contenu[curseur:])
-    nouveau_contenu = b"".join(morceaux)
-
-    # Remplacer le flux de la page.
-    page.Contents = pdf.make_stream(nouveau_contenu)
-
-    # Créer un élément de structure par bloc, rattaché au Document racine.
-    sr = pdf.Root.StructTreeRoot
-    elem_document = sr.K[0]
-    parents_page = []
-
-    for mcid in range(len(blocs)):
-        elem = pdf.make_indirect(Dictionary(
-            Type=Name.StructElem,
-            S=Name("/" + role),
-            P=elem_document,
-            Pg=page.obj if hasattr(page, "obj") else page,
-            K=mcid,
-        ))
-        elem_document.K.append(elem)
-        parents_page.append(elem)
-
-    # Mettre à jour le ParentTree : le tableau de la page contient, à l'index
-    # de chaque MCID, l'élément de structure correspondant.
-    _maj_parent_tree(pdf, page, parents_page)
-
-    return len(blocs)
+    lignes, blancs = _lignes(elements)
+    blocs: list = []
+    precedente = None
+    gauche = droite = 0.0
+    for ligne in lignes:
+        suite = False
+        if precedente is not None and ligne.direction == precedente.direction:
+            taille = max(ligne.taille, precedente.taille)
+            suite = (
+                0.5 * taille < precedente.hauteur - ligne.hauteur
+                < 1.75 * taille
+                and abs(ligne.taille - precedente.taille) <= 0.08 * taille
+                and ligne.gras == precedente.gras
+                and (abs(ligne.debut - gauche) <= 2 * taille
+                     or abs(ligne.fin - droite) <= 2 * taille)
+                and not _PUCE.match(ligne.texte))
+        if suite:
+            gauche = min(gauche, ligne.debut)
+            droite = max(droite, ligne.fin)
+        else:
+            blocs.append(Bloc())
+            gauche, droite = ligne.debut, ligne.fin
+        blocs[-1].elements += ligne.elements
+        blocs[-1].lignes += 1
+        precedente = ligne
+    return blocs, blancs
 
 
-def _maj_parent_tree(pdf, page, elements):
-    """Inscrit les éléments dans le tableau ParentTree de la page."""
-    sr = pdf.Root.StructTreeRoot
-    nums = sr.ParentTree.Nums
-    cle_page = int(page.StructParents)
-    # Nums alterne clé, valeur : on cherche la position de notre clé.
-    for i in range(0, len(nums), 2):
-        if int(nums[i]) == cle_page:
-            nums[i + 1] = pdf.make_indirect(Array(elements))
-            return
-    # Si la clé n'existe pas encore, on l'ajoute.
-    nums.append(cle_page)
-    nums.append(pdf.make_indirect(Array(elements)))
+# ----------------------------------------------------------- titres (tailles)
 
-
-def marquer_tout_le_document(pdf: pikepdf.Pdf, role: str = "P") -> dict:
+def _niveaux_de_titre(mesures) -> dict:
     """
-    Marque le contenu de toutes les pages. Renvoie un rapport
-    {'pages': n, 'blocs': total}.
+    mesures : liste de (texte, taille, nombre de lignes).
+
+    La taille qui couvre le plus de caractères est celle du corps. Les textes
+    courts nettement plus grands sont des titres, du plus grand au plus petit.
+    Renvoie {'corps': taille, 'niveaux': {taille: rôle}}.
     """
-    total = 0
-    for i in range(len(pdf.pages)):
-        total += marquer_contenu_page(pdf, i, role=role)
-    return {"pages": len(pdf.pages), "blocs": total}
+    poids: Counter = Counter()
+    for texte, taille, _ in mesures:
+        if taille:
+            poids[taille] += len(texte)
+    if not poids:
+        return {"corps": None, "niveaux": {}}
+    corps = min(poids, key=lambda t: (-poids[t], t))
+
+    tailles = sorted({t for texte, t, lignes in mesures
+                      if t and _peut_etre_titre(texte, t, lignes, corps)},
+                     reverse=True)
+    niveaux: dict = {}
+    niveau, reference = 0, None
+    for taille in tailles:
+        # Des tailles presque égales forment un même niveau.
+        if reference is None or taille < reference * 0.96:
+            niveau, reference = niveau + 1, taille
+        if niveau > 6:
+            break
+        niveaux[taille] = f"H{niveau}"
+    return {"corps": corps, "niveaux": niveaux}
 
 
-# --------------------------------------------------------------------------
-# Étape 3 : détection des titres par taille de police.
-#
-# Principe : dans un document, la taille de police la plus fréquente est le
-# corps de texte. Les tailles nettement supérieures correspondent aux titres,
-# du plus grand (H1) au plus petit. Cette heuristique est simple mais efficace
-# sur les documents produits par des générateurs (traitements de texte,
-# convertisseurs HTML), qui appliquent des tailles cohérentes.
-#
-# Limite assumée : c'est une heuristique, pas une vérité. Un document peut
-# utiliser une grande police pour autre chose qu'un titre (une citation, un
-# chiffre mis en avant). L'auditeur doit relire et corriger dans l'onglet
-# Structure. TagWright propose, l'humain décide.
-# --------------------------------------------------------------------------
+def _peut_etre_titre(texte, taille, lignes, corps) -> bool:
+    return (taille >= corps * 1.12 and lignes <= 4 and len(texte) <= 250
+            and sum(c.isalpha() for c in texte) >= 2)
+
+
+def _blocs_libres(pages) -> list:
+    """[(page, blocs, blancs)] pour les textes encore sans marquage."""
+    resultat = []
+    for page in pages:
+        if page is not None:
+            libres = [e for e in page.elements
+                      if e.genre == "texte" and not e.marque]
+            resultat.append((page, *_regrouper(libres)))
+    return resultat
 
 
 def analyser_tailles(pdf: pikepdf.Pdf) -> dict:
     """
-    Analyse les tailles de police du document.
-
-    Renvoie {'corps': taille_dominante, 'niveaux': {taille: role}} où role
-    vaut H1, H2, H3… pour les tailles supérieures au corps.
+    {'corps': taille, 'niveaux': {taille: rôle}}, d'après les tailles RÉELLES
+    (police et matrices) de tout le texte du document.
     """
-    from collections import Counter
-    compteur = Counter()
-    for page in pdf.pages:
-        try:
-            contenu = page.Contents.read_bytes().decode("latin-1", "replace")
-        except Exception:
+    pages, _ = contenu.analyser(pdf)
+    mesures = []
+    for page in pages:
+        if page is not None:
+            blocs, _ = _regrouper([
+                e for e in page.elements
+                if e.genre == "texte" and not e.artefact])
+            mesures += [(b.texte, b.taille, b.lignes) for b in blocs]
+    return _niveaux_de_titre(mesures)
+
+
+# ------------------------------------------------------------------ marquage
+
+class _Marqueur:
+    """
+    Prépare les insertions d'une page, puis réécrit son flux en une fois.
+    Les instructions existantes sont recopiées telles quelles.
+    """
+
+    def __init__(self, pdf, page: contenu.Page):
+        self.pdf = pdf
+        self.page = page
+        self.obj = pdf.pages[page.index]
+        self.avant: dict = {}
+        self.apres: dict = {}
+        self.supprimees: set = set()
+        self.nouveaux: dict = {}       # mcid -> élément de structure
+        self.position: dict = {}       # mcid -> instruction d'origine
+        self.rang = {id(e): i for i, e in enumerate(page.elements)}
+        ressources = contenu.ressources_page(self.obj)
+        self.marques = {}              # instruction BDC -> mcid
+        for i, instruction in enumerate(page.instructions):
+            if str(instruction.operator) == "BDC":
+                mcid = contenu.mcid_de(instruction.operands, ressources)
+                if mcid is not None:
+                    self.marques[i] = mcid
+                    self.position[mcid] = i
+        self.suivant = max(self.marques.values(), default=-1) + 1
+
+    def retirer_marques_orphelines(self):
+        """
+        Retire les MCID d'un flux que l'arbre ne référence pas (reste d'un
+        ancien balisage). Seuls les opérateurs de marquage disparaissent.
+        """
+        pile = []
+        for i, instruction in enumerate(self.page.instructions):
+            op = str(instruction.operator)
+            if op in ("BDC", "BMC"):
+                pile.append(i)
+            elif op == "EMC":
+                debut = pile.pop()
+                if debut in self.marques:
+                    self.supprimees |= {debut, i}
+        for e in self.page.elements:
+            e.mcid = None
+        self.marques, self.position, self.suivant = {}, {}, 0
+
+    def _suites(self, elements):
+        """Découpe en suites contiguës, sans frontière ni intrus."""
+        suites: list = []
+        for e in sorted(elements, key=lambda e: e.debut):
+            if suites:
+                precedent = suites[-1][-1]
+                if precedent.segment == e.segment and \
+                        self.rang[id(e)] == self.rang[id(precedent)] + 1:
+                    suites[-1].append(e)
+                    continue
+            suites.append([e])
+        return suites
+
+    def _entourer(self, suite, ouverture):
+        self.avant.setdefault(suite[0].debut, []).append(ouverture)
+        self.apres[suite[-1].fin] = True
+
+    def baliser(self, elements, role: str):
+        """Crée un élément de structure relié à ces éléments visibles."""
+        mcids = []
+        for suite in self._suites(elements):
+            mcid, self.suivant = self.suivant, self.suivant + 1
+            self._entourer(suite, pikepdf.ContentStreamInstruction(
+                [Name("/" + role), Dictionary(MCID=mcid)], Operator("BDC")))
+            self.position[mcid] = suite[0].debut
+            mcids.append(mcid)
+        element = self.pdf.make_indirect(Dictionary(
+            Type=Name.StructElem, S=Name("/" + role), Pg=self.obj.obj,
+            K=mcids[0] if len(mcids) == 1 else Array(mcids)))
+        for mcid in mcids:
+            self.nouveaux[mcid] = element
+        return element
+
+    def artefact(self, elements):
+        for suite in self._suites(elements):
+            self._entourer(suite, pikepdf.ContentStreamInstruction(
+                [Name.Artifact], Operator("BMC")))
+
+    def ecrire(self):
+        if not (self.avant or self.supprimees):
+            return
+        fin = pikepdf.ContentStreamInstruction([], Operator("EMC"))
+        sortie: list = []
+        for i, instruction in enumerate(self.page.instructions):
+            sortie += self.avant.get(i, [])
+            if i not in self.supprimees:
+                sortie.append(instruction)
+            if i in self.apres:
+                sortie.append(fin)
+        _ecrire_flux(self.pdf, self.obj, sortie)
+        if self.nouveaux:
+            _inscrire_parents(self.pdf, self.obj, self.nouveaux)
+
+
+def _ecrire_flux(pdf, page, instructions):
+    page.obj.Contents = pdf.make_stream(
+        pikepdf.unparse_content_stream(instructions))
+
+
+def _element_document(pdf):
+    """L'élément Document, créé autour de l'existant s'il manque."""
+    racine = pdf.Root.StructTreeRoot
+    enfants = contenu.enfants_structure(racine)
+    for e in enfants:
+        if isinstance(e, Dictionary) and _role(e) == "Document":
+            return e
+    document = pdf.make_indirect(Dictionary(
+        Type=Name.StructElem, S=Name.Document, P=racine, K=Array(enfants)))
+    for e in enfants:
+        if isinstance(e, Dictionary):
+            e.P = document
+    racine.K = Array([document])
+    return document
+
+
+def _inserer(pdf, nouveaux: list, positions: dict):
+    """
+    Place de nouveaux éléments dans l'arbre, à leur rang de lecture.
+
+    nouveaux : [(page, instruction, élément)], positions : {(page, mcid):
+    instruction}. On descend dans les groupements (Sect, Div…) pour placer un
+    élément à côté de ses voisins.
+    """
+    if not nouveaux:
+        return
+    index_pages = contenu.index_des_pages(pdf)
+    racine = _element_document(pdf)
+
+    def rang(element):
+        rangs = [(page, positions.get((page, mcid), 0))
+                 for genre, page, mcid
+                 in contenu.contenu_structure(element, index_pages)
+                 if genre == "mcid" and page is not None]
+        return min(rangs, default=None)
+
+    def placer(conteneur, lot, profondeur=0):
+        # Les enfants sans contenu gardent le rang de celui qui les précède.
+        courant = (-1, -1)
+        existants = []
+        for k in contenu.enfants_structure(conteneur):
+            r = rang(k) if isinstance(k, Dictionary) and "/S" in k else None
+            courant = max(courant, r) if r else courant
+            existants.append((courant, k))
+
+        resultat: list = []
+        en_attente = sorted(lot, key=lambda n: n[:2])
+        for i in range(len(existants) + 1):
+            limite = existants[i][0] if i < len(existants) else None
+            ici = []
+            while en_attente and (limite is None
+                                  or en_attente[0][:2] < limite):
+                ici.append(en_attente.pop(0))
+            if ici:
+                voisin = existants[i - 1][1] if i else None
+                if isinstance(voisin, Dictionary) and profondeur < 200 \
+                        and _role(voisin) in GROUPEMENTS:
+                    placer(voisin, ici, profondeur + 1)
+                else:
+                    for _, _, element in ici:
+                        element.P = conteneur
+                        resultat.append(element)
+            if i < len(existants):
+                resultat.append(existants[i][1])
+        conteneur.K = Array(resultat)
+
+    placer(racine, nouveaux)
+
+
+# ------------------------------------------------------- balisage du texte
+
+def _baliser_texte(pdf, role_de, pages_voulues=None, exclues=()) -> dict:
+    """
+    Balise le texte de toutes les pages qui ne le sont pas encore.
+
+    role_de(bloc) donne le rôle d'un bloc ; il est appelé après l'analyse de
+    tout le document. Les pages déjà reliées à l'arbre ne sont pas touchées.
+    """
+    _exiger_socle(pdf)
+    pages, refus = contenu.analyser(pdf)
+    refus += [(n, "le contrôle a détecté un changement du document visible")
+              for n in sorted(exclues)]
+    a_traiter = []
+    for page in pages:
+        if page is None or page.index + 1 in exclues or (pages_voulues is not None
+                            and page.index not in pages_voulues):
             continue
-        for m in re.finditer(r'/\w+\s+([\d.]+)\s+Tf', contenu):
-            try:
-                compteur[round(float(m.group(1)), 1)] += 1
-            except ValueError:
-                continue
-
-    if not compteur:
-        return {"corps": None, "niveaux": {}}
-
-    corps = compteur.most_common(1)[0][0]
-    # Les tailles supérieures au corps, de la plus grande à la plus petite,
-    # deviennent H1, H2, H3… (la norme s'arrête à H6).
-    superieures = sorted((t for t in compteur if t > corps), reverse=True)
-    niveaux = {}
-    for i, taille in enumerate(superieures[:6]):
-        niveaux[taille] = f"H{i + 1}"
-    return {"corps": corps, "niveaux": niveaux}
-
-
-def _segmenter_bloc(bloc: bytes):
-    """
-    Découpe un bloc de texte (contenu entre BT et ET) en segments.
-
-    IMPORTANT : le découpage se fait sur les opérateurs de POSITIONNEMENT
-    (Tm, Td, TD, T*), qui marquent le début d'une nouvelle ligne de texte —
-    et non sur les changements de police. Un changement de police peut en
-    effet survenir au milieu d'une ligne (un mot en gras, par exemple) :
-    couper à cet endroit fragmenterait les mots et dégraderait la lecture.
-
-    Chaque segment est associé à la taille de police qui y domine (la
-    première rencontrée, ou celle héritée du segment précédent).
-
-    Renvoie une liste de tuples (taille, debut, fin) relatifs au bloc.
-    """
-    # Positions des opérateurs de positionnement de ligne.
-    depart_lignes = [m.start() for m in
-                     re.finditer(rb'[\d.\-]+\s+[\d.\-]+\s+(?:Td|TD)\b'
-                                 rb'|[\d.\-]+(?:\s+[\d.\-]+){5}\s+Tm\b'
-                                 rb'|\bT\*', bloc)]
-    if not depart_lignes:
-        # Pas de positionnement : un seul segment.
-        taille = _premiere_taille(bloc, 0, len(bloc))
-        return [(taille, 0, len(bloc))]
-
-    segments = []
-    for i, debut in enumerate(depart_lignes):
-        fin = depart_lignes[i + 1] if i + 1 < len(depart_lignes) else len(bloc)
-        # Le tout premier segment part du début du bloc pour ne rien perdre.
-        vrai_debut = 0 if i == 0 else debut
-        # La taille applicable est celle active au moment où le texte est
-        # RÉELLEMENT affiché (opérateur Tj / TJ) dans ce segment. Prendre la
-        # taille en fin de segment serait faux : la déclaration de police de
-        # la ligne suivante y figure déjà.
-        taille = _taille_au_texte(bloc, vrai_debut, fin)
-        segments.append((taille, vrai_debut, fin))
-    return segments
-
-
-def _taille_au_texte(bloc: bytes, debut: int, fin: int):
-    """
-    Taille de police active au moment du premier affichage de texte
-    (Tj ou TJ) dans l'intervalle donné.
-    """
-    m = re.search(rb'\b(?:Tj|TJ)\b', bloc[debut:fin])
-    if m:
-        position_texte = debut + m.start()
-    else:
-        position_texte = fin
-    derniere = None
-    for mt in re.finditer(rb'/\w+\s+([\d.]+)\s+Tf', bloc[:position_texte]):
-        try:
-            derniere = round(float(mt.group(1)), 1)
-        except ValueError:
+        if _page_reliee(pdf, pdf.pages[page.index]):
             continue
-    return derniere
+        marqueur = _Marqueur(pdf, page)
+        if marqueur.marques:
+            marqueur.retirer_marques_orphelines()
+        a_traiter.append((page, marqueur))
+
+    libres = _blocs_libres([page for page, _ in a_traiter])
+    choisir = role_de([b for _, blocs, _ in libres for b in blocs])
+
+    roles: Counter = Counter()
+    nouveaux: list = []
+    positions: dict = {}
+    for (page, marqueur), (_, blocs, blancs) in zip(
+            a_traiter, libres, strict=True):
+        for bloc in blocs:
+            role = choisir(bloc)
+            element = marqueur.baliser(bloc.elements, role)
+            premier = min(e.debut for e in bloc.elements)
+            nouveaux.append((page.index, premier, element))
+            roles[role] += 1
+        if blancs:
+            marqueur.artefact(blancs)      # espaces seules : aucun contenu
+        marqueur.ecrire()
+        positions.update({(page.index, mcid): i
+                          for mcid, i in marqueur.position.items()})
+    _inserer(pdf, nouveaux, positions)
+    return {"pages": len(pdf.pages), "segments": sum(roles.values()),
+            "roles": dict(roles), "refus": refus}
 
 
-def _premiere_taille(bloc: bytes, debut: int, fin: int):
-    """Taille de police déclarée dans l'intervalle, ou None."""
-    m = re.search(rb'/\w+\s+([\d.]+)\s+Tf', bloc[debut:fin])
-    if m:
-        try:
-            return round(float(m.group(1)), 1)
-        except ValueError:
-            return None
-    return None
+def marquer_contenu_page(pdf: pikepdf.Pdf, index_page: int,
+                         role: str = "P") -> int:
+    """Balise une page avec un rôle unique. Renvoie le nombre d'éléments."""
+    return _baliser_texte(pdf, lambda blocs: lambda b: role,
+                          {index_page})["segments"]
 
 
-def marquer_page_avec_titres(pdf: pikepdf.Pdf, index_page: int,
-                             niveaux: dict, corps=None) -> dict:
+def marquer_tout_le_document(pdf: pikepdf.Pdf, role: str = "P") -> dict:
+    """Balise toutes les pages avec un rôle unique."""
+    r = _baliser_texte(pdf, lambda blocs: lambda b: role)
+    return {"pages": r["pages"], "blocs": r["segments"], "refus": r["refus"]}
+
+
+def baliser_avec_titres(pdf: pikepdf.Pdf, exclues=()) -> dict:
     """
-    Marque une page en attribuant un rôle selon la taille de police.
+    Balise le texte du document en détectant paragraphes et titres.
 
-    niveaux : {taille: role} produit par analyser_tailles().
-    Le découpage se fait au niveau du SEGMENT (changement de police), et non
-    du bloc, car un même bloc peut contenir un titre suivi de son paragraphe.
+    Les images et les tracés ne sont pas touchés : ils demandent une décision
+    (voir graphiques_non_qualifies). exclues : numéros des pages à laisser.
 
-    Renvoie {'segments': n, 'roles': {role: nb}}.
+    Renvoie {'pages', 'segments', 'roles', 'corps', 'niveaux', 'refus'} où
+    refus liste les pages laissées intactes : [(numéro, raison)].
     """
-    if not est_balise(pdf):
-        raise BalisageError(
-            "Le document n'a pas de socle de balisage. Créez-le d'abord."
-        )
+    tailles = {"corps": None, "niveaux": {}}
 
-    page = pdf.pages[index_page]
-    contenu = page.Contents.read_bytes()
-    if b"BDC" in contenu:
-        return {"segments": 0, "roles": {}}
+    def role_de(blocs):
+        tailles.update(_niveaux_de_titre(
+            [(b.texte, b.taille, b.lignes) for b in blocs]))
 
-    blocs = _blocs_texte(contenu)
-    if not blocs:
-        return {"segments": 0, "roles": {}}
+        def choisir(bloc):
+            role = tailles["niveaux"].get(bloc.taille)
+            if role and _peut_etre_titre(bloc.texte, bloc.taille, bloc.lignes,
+                                         tailles["corps"]):
+                return role
+            return "P"
+        return choisir
 
-    morceaux = []
-    curseur = 0
-    mcid = 0
-    roles_segments = []  # rôle de chaque MCID, dans l'ordre
-
-    for debut, fin in blocs:
-        morceaux.append(contenu[curseur:debut])
-        bloc = contenu[debut:fin]
-        # Retirer BT/ET des bornes : on les réinsère autour de chaque segment
-        # pour que chaque séquence marquée soit un bloc de texte complet.
-        interne = bloc
-        for taille, sd, sf in _segmenter_bloc(interne):
-            role = niveaux.get(taille, "P") if taille is not None else "P"
-            segment = interne[sd:sf]
-            # Un segment doit être un bloc de texte valide : on l'encadre.
-            morceaux.append(
-                f"/{role} <</MCID {mcid}>> BDC\nBT\n".encode("latin-1")
-            )
-            # Retirer d'éventuels BT/ET résiduels dans le segment.
-            segment = re.sub(rb'\b(BT|ET)\b', b'', segment)
-            morceaux.append(segment)
-            morceaux.append(b"\nET\nEMC\n")
-            roles_segments.append(role)
-            mcid += 1
-        curseur = fin
-    morceaux.append(contenu[curseur:])
-
-    page.Contents = pdf.make_stream(b"".join(morceaux))
-
-    # Créer les éléments de structure correspondants.
-    sr = pdf.Root.StructTreeRoot
-    elem_document = sr.K[0]
-    parents = []
-    compte_roles = {}
-    for i, role in enumerate(roles_segments):
-        elem = pdf.make_indirect(Dictionary(
-            Type=Name.StructElem,
-            S=Name("/" + role),
-            P=elem_document,
-            Pg=page.obj if hasattr(page, "obj") else page,
-            K=i,
-        ))
-        elem_document.K.append(elem)
-        parents.append(elem)
-        compte_roles[role] = compte_roles.get(role, 0) + 1
-
-    _maj_parent_tree(pdf, page, parents)
-    return {"segments": len(roles_segments), "roles": compte_roles}
-
-
-def baliser_avec_titres(pdf: pikepdf.Pdf) -> dict:
-    """
-    Balise tout le document en détectant les titres par taille de police.
-
-    Renvoie {'pages': n, 'segments': total, 'roles': {role: nb},
-             'corps': taille, 'niveaux': {taille: role}}.
-    """
-    analyse = analyser_tailles(pdf)
-    niveaux = analyse["niveaux"]
-    total = 0
-    roles = {}
-    for i in range(len(pdf.pages)):
-        r = marquer_page_avec_titres(pdf, i, niveaux, analyse["corps"])
-        total += r["segments"]
-        for role, n in r["roles"].items():
-            roles[role] = roles.get(role, 0) + n
-    return {
-        "pages": len(pdf.pages),
-        "segments": total,
-        "roles": roles,
-        "corps": analyse["corps"],
-        "niveaux": niveaux,
-    }
-
-
-# --------------------------------------------------------------------------
-# Amélioration d'un document DÉJÀ balisé.
-#
-# Cas fréquent : un document a été balisé de façon sommaire (tous les éléments
-# en paragraphe), soit par un autre outil, soit par une version antérieure de
-# TagWright. Le contenu est déjà marqué (les MCID existent), il ne manque que
-# l'attribution des rôles.
-#
-# Plutôt que de tout refaire — ce qui casserait les marqueurs existants — on
-# se contente de RÉATTRIBUER les rôles des éléments de structure, en
-# retrouvant pour chaque MCID la taille de police du contenu correspondant.
-# --------------------------------------------------------------------------
-
-
-def _tailles_par_mcid(pdf: pikepdf.Pdf) -> dict:
-    """
-    Pour chaque page, retrouve la taille de police de chaque séquence marquée.
-
-    Renvoie {(index_page, mcid): taille}.
-    """
-    resultat = {}
-    for index_page, page in enumerate(pdf.pages):
-        try:
-            contenu = page.Contents.read_bytes()
-        except Exception:
-            continue
-        # Chaque séquence marquée : /Role <</MCID n>> BDC … EMC
-        for m in re.finditer(
-            rb'/\w+\s*<<\s*/MCID\s+(\d+)\s*>>\s*BDC(.*?)\bEMC\b',
-            contenu, flags=re.DOTALL,
-        ):
-            try:
-                mcid = int(m.group(1))
-            except ValueError:
-                continue
-            corps = m.group(2)
-            taille = _taille_au_texte(corps, 0, len(corps))
-            if taille is None:
-                # Police déclarée avant l'ouverture de la séquence : on
-                # remonte dans le flux jusqu'à la dernière déclaration.
-                taille = _taille_au_texte(contenu, 0, m.start(2))
-            resultat[(index_page, mcid)] = taille
-    return resultat
+    return {**_baliser_texte(pdf, role_de, exclues=exclues), **tailles}
 
 
 def ameliorer_roles(pdf: pikepdf.Pdf) -> dict:
     """
-    Réattribue les rôles d'un document déjà balisé, en détectant les titres
-    d'après la taille de police du contenu de chaque élément.
+    Requalifie en titres des paragraphes d'un document déjà balisé.
 
-    Ne touche ni au flux de contenu, ni aux MCID : seuls les rôles (/S) des
-    éléments de structure sont modifiés. Les éléments qui sont déjà des
-    titres sont laissés tels quels.
-
-    Renvoie {'modifies': n, 'roles': {role: nb}, 'corps': taille,
-             'niveaux': {taille: role}}.
+    Seuls des éléments P changent de rôle. Ni le contenu, ni les autres
+    éléments (cellules, listes, titres existants) ne sont touchés.
     """
-    if not est_balise(pdf):
-        raise BalisageError("Le document n'est pas balisé.")
+    from .rolemap import lire_role_map
+    _exiger_socle(pdf)
+    role_map = lire_role_map(pdf)
+    index_pages = contenu.index_des_pages(pdf)
+    marques = contenu.contenus_marques(contenu.analyser(pdf)[0])
 
-    analyse = analyser_tailles(pdf)
-    niveaux = analyse["niveaux"]
-    if not niveaux:
-        return {"modifies": 0, "roles": {}, "corps": analyse["corps"],
-                "niveaux": {}}
+    paragraphes = []
+    mesures = []
+    roles: Counter = Counter()
 
-    tailles = _tailles_par_mcid(pdf)
+    def parcourir(element, page=None, profondeur=0):
+        if element.get("/Pg") is not None:
+            page = index_pages.get(element.Pg.objgen)
+        for k in contenu.enfants_structure(element):
+            if not isinstance(k, Dictionary) or "/S" not in k \
+                    or profondeur > 200:
+                continue
+            role = _role(k, role_map)
+            if role not in ("P", "H", "H1", "H2", "H3", "H4", "H5", "H6"):
+                parcourir(k, page, profondeur + 1)
+                continue
+            affichages = [
+                a for genre, p, mcid
+                in contenu.contenu_structure(k, index_pages, page)
+                if genre == "mcid" and (p, mcid) in marques
+                for a in marques[(p, mcid)].affichages]
+            blocs, _ = _regrouper([
+                contenu.Element("texte", 0, 0, 0, affichage=a)
+                for a in affichages])
+            mesure = (contenu.assembler(affichages),
+                      contenu.taille_dominante(affichages),
+                      sum(b.lignes for b in blocs))
+            mesures.append(mesure)
+            if role == "P":
+                paragraphes.append((k, mesure))
+            else:
+                roles[role] += 1
 
-    # Associer chaque page à son index, pour retrouver (page, mcid).
-    index_par_page = {}
-    for i, page in enumerate(pdf.pages):
-        try:
-            index_par_page[page.objgen] = i
-        except Exception:
-            continue
-
-    sr = pdf.Root.StructTreeRoot
+    parcourir(pdf.Root.StructTreeRoot)
+    tailles = _niveaux_de_titre(mesures)
     modifies = 0
-    compte = {}
-
-    def traiter(element):
-        nonlocal modifies
-        if not isinstance(element, pikepdf.Dictionary):
-            return
-        role_actuel = str(element.get("/S") or "").lstrip("/")
-        k = element.get("/K")
-
-        # Élément feuille rattaché à un MCID : on peut le requalifier.
-        if isinstance(k, (int, pikepdf.Object)) and not isinstance(
-                k, (pikepdf.Array, pikepdf.Dictionary)):
-            try:
-                mcid = int(k)
-            except (TypeError, ValueError):
-                mcid = None
-            pg = element.get("/Pg")
-            index_page = None
-            if pg is not None:
-                try:
-                    index_page = index_par_page.get(pg.objgen)
-                except Exception:
-                    index_page = None
-            if mcid is not None and index_page is not None:
-                taille = tailles.get((index_page, mcid))
-                nouveau = niveaux.get(taille) if taille is not None else None
-                if nouveau and nouveau != role_actuel:
-                    element.S = Name("/" + nouveau)
-                    modifies += 1
-                    compte[nouveau] = compte.get(nouveau, 0) + 1
-                    return
-            compte[role_actuel] = compte.get(role_actuel, 0) + 1
-            return
-
-        # Élément de groupement : on descend.
-        if isinstance(k, pikepdf.Array):
-            for i in range(len(k)):
-                traiter(k[i])
-        elif isinstance(k, pikepdf.Dictionary):
-            traiter(k)
-
-    racine = sr.get("/K")
-    if isinstance(racine, pikepdf.Array):
-        for i in range(len(racine)):
-            traiter(racine[i])
-    elif racine is not None:
-        traiter(racine)
-
-    return {
-        "modifies": modifies,
-        "roles": compte,
-        "corps": analyse["corps"],
-        "niveaux": niveaux,
-    }
+    for element, (texte, taille, lignes) in paragraphes:
+        role = tailles["niveaux"].get(taille)
+        if role and _peut_etre_titre(texte, taille, lignes, tailles["corps"]):
+            element.S = Name("/" + role)
+            modifies += 1
+            roles[role] += 1
+        else:
+            roles["P"] += 1
+    return {"modifies": modifies, "roles": dict(roles), **tailles}
 
 
-# --------------------------------------------------------------------------
-# Marquage des artefacts (clause 7.1 du Protocole Matterhorn).
-#
-# La norme exige que TOUT le contenu dessiné sur une page soit soit balisé
-# comme contenu réel, soit marqué comme artefact décoratif. Rien ne doit
-# rester « orphelin ».
-#
-# Après le balisage du texte, il reste généralement des éléments graphiques :
-# filets de séparation, fonds colorés, bordures. Ils n'apportent aucune
-# information et doivent être marqués /Artifact, pour que les technologies
-# d'assistance les ignorent explicitement.
-#
-# Prudence technique : on ne touche pas aux séquences déjà marquées, et on
-# respecte les blocs q…Q (sauvegarde et restauration de l'état graphique) —
-# insérer un marqueur au milieu d'un tel bloc corromprait le rendu.
-# --------------------------------------------------------------------------
+# ------------------------------------------------------- images et tracés
+
+@dataclass
+class Graphique:
+    """Une image ou un groupe de tracés, encore sans qualification."""
+    page: int                      # index
+    genre: str                     # "image", "dessin" ou "decor"
+    elements: list
+    boite: tuple | None
+    description: str = ""
+
+    @property
+    def decoratif_probable(self) -> bool:
+        return self.genre == "decor"
 
 
-# Opérateurs qui produisent un tracé visible (donc du contenu à qualifier).
-# L'ordre compte : les variantes avec astérisque doivent être testées AVANT
-# les variantes simples, sinon « f* » serait coupé en « f » + « * », ce qui
-# corromprait le flux de contenu.
-_OPERATEURS_DESSIN = (rb'(?<![A-Za-z0-9*])'
-                      rb'(?:f\*|F|f|B\*|B|b\*|b|S|s|sh|Do)'
-                      rb'(?![A-Za-z0-9*])')
-
-
-def _zones_deja_marquees(contenu: bytes):
-    """Intervalles (debut, fin) des séquences déjà marquées BDC…EMC."""
-    zones = []
-    for m in re.finditer(rb'/\w+\s*<<[^>]*>>\s*BDC.*?\bEMC\b',
-                         contenu, flags=re.DOTALL):
-        zones.append((m.start(), m.end()))
-    # Séquences marquées sans propriétés (ex. /Artifact BMC … EMC)
-    for m in re.finditer(rb'/\w+\s+BMC\b.*?\bEMC\b', contenu, flags=re.DOTALL):
-        zones.append((m.start(), m.end()))
-    return sorted(zones)
-
-
-def _dans_zone(position: int, zones) -> bool:
-    for debut, fin in zones:
-        if debut <= position < fin:
-            return True
-    return False
-
-
-def marquer_artefacts_page(pdf: pikepdf.Pdf, index_page: int) -> int:
+def graphiques_non_qualifies(pdf: pikepdf.Pdf) -> list:
     """
-    Marque comme artefacts les blocs graphiques non encore qualifiés.
+    Images et tracés ni balisés ni déclarés décoratifs, dans l'ordre du
+    document. Chacun est décrit en texte, pour décider sans le voir.
 
-    On repère les blocs « q … Q » (état graphique) qui contiennent au moins
-    un opérateur de dessin et aucun texte, et qui ne sont pas déjà dans une
-    séquence marquée. Ces blocs sont entourés de /Artifact BMC … EMC.
-
-    Renvoie le nombre de blocs marqués comme artefacts.
+    genre « decor » : filets, cadres, puces et fonds placés sous du texte ; c'est
+    une proposition. Une image n'est jamais proposée comme décorative.
     """
-    page = pdf.pages[index_page]
-    contenu = page.Contents.read_bytes()
-    zones = _zones_deja_marquees(contenu)
+    return _graphiques(contenu.analyser(pdf)[0])
 
-    # Stratégie : parcourir le flux et isoler les SÉQUENCES DE DESSIN, c'est
-    # à dire les portions qui se terminent par un opérateur de tracé (f, S, B…)
-    # sans contenir de texte ni de marquage. On remonte jusqu'au début de la
-    # séquence (après le dernier opérateur de tracé, marqueur ou q/Q) pour
-    # englober la construction du chemin.
-    #
-    # Cette approche ne dépend pas de l'imbrication des blocs q…Q, qui peut
-    # être profonde et entrecoupée de séquences déjà marquées.
-    candidats = []
-    dernier_fin = 0
-    for m in re.finditer(_OPERATEURS_DESSIN, contenu):
-        if _dans_zone(m.start(), zones):
+
+def _graphiques(pages) -> list:
+    resultat = []
+    for page in pages:
+        if page is None:
             continue
-        fin = m.end()
-        # Début de la séquence : après le dernier point de rupture connu.
-        debut = dernier_fin
-        # Ne pas remonter avant une zone marquée qui précède.
-        for z_debut, z_fin in zones:
-            if z_fin <= fin and z_fin > debut:
-                debut = z_fin
-        segment = contenu[debut:fin]
-
-        # Si le segment est déséquilibré en q/Q, resserrer : partir juste
-        # après le dernier « q » non refermé, de façon à inclure le bloc
-        # graphique complet sans déborder sur ce qui précède.
-        nb_q = len(re.findall(rb'\bq\b', segment))
-        nb_Q = len(re.findall(rb'\bQ\b', segment))
-        if nb_q != nb_Q:
-            positions_q = [mm.start() for mm in
-                           re.finditer(rb'\bq\b', contenu[:fin])
-                           if mm.start() >= debut]
-            if positions_q:
-                debut = positions_q[-1]
-                segment = contenu[debut:fin]
-                nb_q = len(re.findall(rb'\bq\b', segment))
-                nb_Q = len(re.findall(rb'\bQ\b', segment))
-
-        # Le « Q » qui referme le bloc suit souvent l'opérateur de tracé :
-        # on étend la fin jusqu'à lui pour englober le bloc entier.
-        if nb_q > nb_Q:
-            suite = re.compile(rb'\bQ\b').search(contenu, fin)
-            if suite and (suite.start() - fin) < 200:
-                fin = suite.end()
-                segment = contenu[debut:fin]
-                nb_Q = len(re.findall(rb'\bQ\b', segment))
-
-        # Sécurité : pas de texte ni de marqueur résiduel dans le segment.
-        if re.search(rb'\bBT\b|\bBDC\b|\bBMC\b|\bEMC\b', segment):
-            dernier_fin = fin
-            continue
-        # L'état graphique doit rester équilibré après ajustement.
-        if nb_q != nb_Q:
-            dernier_fin = fin
-            continue
-        if segment.strip():
-            candidats.append((debut, fin))
-        dernier_fin = fin
-
-    if not candidats:
-        return 0
-
-    # Reconstruire le flux en entourant chaque candidat.
-    morceaux = []
-    curseur = 0
-    for debut, fin in candidats:
-        morceaux.append(contenu[curseur:debut])
-        morceaux.append(b"/Artifact BMC\n")
-        morceaux.append(contenu[debut:fin])
-        morceaux.append(b"\nEMC\n")
-        curseur = fin
-    morceaux.append(contenu[curseur:])
-    page.Contents = pdf.make_stream(b"".join(morceaux))
-    return len(candidats)
+        textes = [e for e in page.elements
+                  if e.genre == "texte" and not e.affichage.vide]
+        groupes: list = []
+        precedent = None
+        for rang, e in enumerate(page.elements):
+            if e.genre == "texte" or e.marque:
+                precedent = None
+                continue
+            genre = "image" if e.genre == "image" \
+                else _genre_trace(e, page, textes)
+            if genre != "image" and precedent == (rang - 1, genre):
+                groupes[-1].elements.append(e)
+            else:
+                groupes.append(Graphique(page.index, genre, [e], None))
+            precedent = (rang, genre)
+        for g in groupes:
+            g.boite = contenu.union(e.boite for e in g.elements)
+        groupes = _reunir_dessins(groupes)
+        for g in groupes:
+            g.description = _decrire(g, page, textes)
+        resultat += groupes
+    return resultat
 
 
-def _est_operateur(contenu: bytes, position: int, longueur: int) -> bool:
+def _genre_trace(e, page, textes) -> str:
+    """« decor » pour un filet, un cadre, un fond, une puce ; sinon « dessin »."""
+    if e.boite is None:
+        return "dessin"
+    x0, y0, x1, y1 = e.boite
+    if max(x1 - x0, y1 - y0) <= 8 and any(
+            _sous(t, (x1, y0 - 6, x1 + 30, y1 + 2)) for t in textes):
+        return "decor"                      # puce dessinée devant un texte
+    if min(x1 - x0, y1 - y0) <= 3:
+        return "decor"
+    if not e.rectiligne:
+        return "dessin"
+    if e.contour_seul:
+        return "decor"
+    if (x1 - x0) * (y1 - y0) >= 0.8 * page.largeur * page.hauteur:
+        return "decor"
+    return "decor" if any(_sous(t, e.boite) for t in textes) else "dessin"
+
+
+def _sous(texte, boite) -> bool:
+    c = next(c for c in texte.affichage.caracteres if c.texte.strip())
+    return boite[0] - 1 <= c.x <= boite[2] + 1 \
+        and boite[1] - 1 <= c.y <= boite[3] + 1
+
+
+def _proches(a, b, marge) -> bool:
+    return bool(a and b) and a[0] - marge <= b[2] and b[0] - marge <= a[2] \
+        and a[1] - marge <= b[3] and b[1] - marge <= a[3]
+
+
+def _reunir_dessins(groupes) -> list:
     """
-    Vrai si le token à cette position est un opérateur isolé (délimité par des
-    espaces ou des bornes), et non une lettre au milieu d'un mot ou d'une
-    chaîne. Évite de confondre le « q » de « quantity » avec l'opérateur q.
+    Une illustration est faite de nombreux tracés : on réunit les dessins
+    voisins, avec les filets qui se trouvent à l'intérieur (axes…).
     """
-    avant = contenu[position - 1:position] if position > 0 else b' '
-    apres = contenu[position + longueur:position + longueur + 1] or b' '
-    sep = b' \t\r\n[]<>/()'
-    return avant in sep or avant == b'' or apres in sep or apres == b''
+    dessins: list = []
+    autres = []
+    for g in groupes:
+        if g.genre != "dessin":
+            autres.append(g)
+            continue
+        while True:
+            voisin = next((d for d in dessins
+                           if _proches(d.boite, g.boite, 10)), None)
+            if voisin is None:
+                break
+            dessins.remove(voisin)
+            g.elements = voisin.elements + g.elements
+            g.boite = contenu.union([voisin.boite, g.boite])
+        dessins.append(g)
+    for g in list(autres):
+        if g.genre != "decor" or not g.boite:
+            continue
+        for d in dessins:
+            if d.boite and d.boite[0] - 5 <= g.boite[0] \
+                    and d.boite[1] - 5 <= g.boite[1] \
+                    and g.boite[2] <= d.boite[2] + 5 \
+                    and g.boite[3] <= d.boite[3] + 5:
+                d.elements += g.elements
+                autres.remove(g)
+                break
+    for d in dessins:
+        d.elements.sort(key=lambda e: e.debut)
+    return sorted(dessins + autres, key=lambda g: g.elements[0].debut)
+
+
+def _decrire(g, page, textes) -> str:
+    n = len(g.elements)
+    nature = {"image": "image",
+              "dessin": f"dessin ({n} tracé{'s' if n > 1 else ''})",
+              "decor": f"filets, cadres, fonds ou puces ({n})"}[g.genre]
+    morceaux = [f"Page {g.page + 1}", nature]
+    if g.boite:
+        x0, y0, x1, y1 = g.boite
+        cm = 2.54 / 72
+        morceaux.append(f"{(x1 - x0) * cm:.1f} sur {(y1 - y0) * cm:.1f} cm")
+        x = (x0 + x1) / 2 / (page.largeur or 1)
+        y = (y0 + y1) / 2 / (page.hauteur or 1)
+        vertical = "en haut" if y > 2 / 3 else "en bas" if y < 1 / 3 \
+            else "au milieu"
+        horizontal = "à gauche" if x < 1 / 3 else "à droite" if x > 2 / 3 \
+            else "au centre"
+        morceaux.append(f"{vertical}, {horizontal}")
+    avant = [t for t in textes if t.debut < g.elements[0].debut]
+    if avant:
+        # Quelques affichages suffisent à situer l'élément.
+        extrait = contenu.assembler([t.affichage for t in avant[-12:]])[-50:]
+        morceaux.append(f"après « {extrait.strip()} »")
+    else:
+        morceaux.append("avant tout texte de la page")
+    return ", ".join(morceaux)
+
+
+def qualifier_graphiques(pdf: pikepdf.Pdf, decisions: dict) -> dict:
+    """
+    Applique les décisions de l'auditeur.
+
+    decisions : {rang dans graphiques_non_qualifies(): "artefact" | "figure"}.
+    Un graphique sans décision reste intact. Une figure est créée sans texte
+    alternatif : l'audit la signale tant qu'elle n'est pas décrite.
+
+    Renvoie {'artefacts': n, 'figures': n}.
+    """
+    _exiger_socle(pdf)
+    pages, _ = contenu.analyser(pdf)
+    par_page: dict = {}
+    for rang, g in enumerate(_graphiques(pages)):
+        if decisions.get(rang) in ("artefact", "figure"):
+            par_page.setdefault(g.page, []).append((g, decisions[rang]))
+
+    compte = {"artefacts": 0, "figures": 0}
+    nouveaux: list = []
+    positions: dict = {}
+    for index, choix in par_page.items():
+        marqueur = _Marqueur(pdf, pages[index])
+        for g, decision in choix:
+            if decision == "artefact":
+                marqueur.artefact(g.elements)
+                compte["artefacts"] += 1
+            else:
+                element = marqueur.baliser(g.elements, "Figure")
+                nouveaux.append((index, g.elements[0].debut, element))
+                compte["figures"] += 1
+        marqueur.ecrire()
+        positions.update({(index, mcid): i
+                          for mcid, i in marqueur.position.items()})
+    _inserer(pdf, nouveaux, positions)
+    return compte
 
 
 def marquer_artefacts(pdf: pikepdf.Pdf) -> dict:
     """
-    Marque les artefacts de toutes les pages.
-    Renvoie {'pages': n, 'artefacts': total}.
+    Déclare décoratifs les seuls filets, cadres, puces et fonds de texte. Les
+    images et les dessins restent à décider.
     """
-    total = 0
-    for i in range(len(pdf.pages)):
-        total += marquer_artefacts_page(pdf, i)
-    return {"pages": len(pdf.pages), "artefacts": total}
+    decisions = {i: "artefact"
+                 for i, g in enumerate(graphiques_non_qualifies(pdf))
+                 if g.decoratif_probable}
+    r = qualifier_graphiques(pdf, decisions)
+    return {"pages": len(pdf.pages), "artefacts": r["artefacts"]}
+
+
+# --------------------------------------------- rendre un élément décoratif
+
+def rendre_decoratif(pdf: pikepdf.Pdf, element) -> None:
+    """
+    Transforme un élément de structure en véritable artefact : son contenu est
+    marqué /Artifact dans la page, il sort de l'arbre et du ParentTree.
+
+    Refuse, sans rien modifier, les cas où l'opération serait fausse.
+    """
+    index_pages = contenu.index_des_pages(pdf)
+    parent = _trouver_parent(pdf, element)
+    if parent is None:
+        raise BalisageError("Cet élément est introuvable dans l'arbre.")
+    page = contenu.page_heritee(parent, index_pages)
+
+    cibles: dict = {}
+    for genre, p, mcid in contenu.contenu_structure(
+            element, index_pages, page):
+        if genre == "annotation":
+            raise BalisageError(
+                "Cet élément contient un lien ou un champ de formulaire : il "
+                "ne peut pas être décoratif.")
+        if genre == "forme" or p is None:
+            raise BalisageError(
+                "Le contenu de cet élément se trouve dans un objet "
+                "réutilisable. TagWright ne sait pas encore le traiter.")
+        cibles.setdefault(p, set()).add(mcid)
+
+    flux = {p: _flux_artefact(pdf.pages[p], mcids)
+            for p, mcids in cibles.items()}
+
+    freres = [k for k in contenu.enfants_structure(parent)
+              if not _meme_objet(k, element)]
+
+    for p, instructions in flux.items():
+        _ecrire_flux(pdf, pdf.pages[p], instructions)
+        if _parents_page(pdf, pdf.pages[p]) is not None:
+            _inscrire_parents(pdf, pdf.pages[p],
+                              dict.fromkeys(cibles[p], None))
+    parent.K = Array(freres)
+
+
+def _trouver_parent(pdf, element):
+    """Cherche dans l'arbre : /P manque ou se trompe dans certains PDF."""
+    pile = [(pdf.Root.StructTreeRoot, 0)]
+    while pile:
+        parent, profondeur = pile.pop()
+        for k in contenu.enfants_structure(parent):
+            if _meme_objet(k, element):
+                return parent
+            if isinstance(k, Dictionary) and "/S" in k and profondeur < 200:
+                pile.append((k, profondeur + 1))
+    return None
+
+
+def _meme_objet(a, b) -> bool:
+    return isinstance(a, Dictionary) and a.is_indirect and b.is_indirect \
+        and a.objgen == b.objgen
+
+
+def _flux_artefact(page, mcids) -> list:
+    """Instructions de la page, où ces MCID sont devenus des artefacts."""
+    try:
+        instructions = contenu.instructions_page(page)
+    except PageNonTraitable as e:
+        raise BalisageError(f"Page impossible à modifier : {e}") from e
+    ressources = contenu.ressources_page(page)
+    artefact = pikepdf.ContentStreamInstruction(
+        [Name.Artifact], Operator("BMC"))
+    sortie: list = []
+    pile: list = []            # "cible", "interne", "autre" ou None
+    for instruction in instructions:
+        op = str(instruction.operator)
+        if op in ("BDC", "BMC"):
+            mcid = contenu.mcid_de(instruction.operands, ressources) \
+                if op == "BDC" else None
+            dans_cible = "cible" in pile
+            if mcid in mcids:
+                if "autre" in pile:
+                    raise BalisageError(
+                        "Cet élément est imbriqué dans un autre contenu : "
+                        "marquez plutôt l'élément qui l'englobe.")
+                # Une cible déjà dans une cible perd simplement son marquage.
+                pile.append("interne" if dans_cible else "cible")
+                if not dans_cible:
+                    sortie.append(artefact)
+                continue
+            if mcid is not None:
+                if dans_cible:
+                    raise BalisageError(
+                        "Cet élément englobe un autre contenu balisé.")
+                pile.append("autre")
+            else:
+                pile.append(None)
+        elif op == "EMC":
+            if not pile:
+                raise BalisageError("Le marquage de la page est mal formé.")
+            if pile.pop() == "interne":
+                continue
+        sortie.append(instruction)
+    return sortie

@@ -14,10 +14,11 @@ from .a11y import set_accessible_name, announce
 
 class TableauDialog(wx.Dialog):
 
-    def __init__(self, parent, pdf, noeud_table):
+    def __init__(self, parent, pdf, noeud_table, textes):
         super().__init__(parent, title="Corriger le tableau",
                          size=(720, 520),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self._textes = textes
         self._pdf = pdf
         self._noeud = noeud_table
         self._element = self._objet_vivant(noeud_table)
@@ -110,25 +111,8 @@ class TableauDialog(wx.Dialog):
         # Récupérer le texte affiché de chaque cellule : sans lui, l'auditeur
         # ne peut pas décider quelle portée attribuer, faute de savoir ce que
         # contient la cellule.
-        self._textes_page = {}
-        try:
-            pages_vues = set()
-            for ligne in grille:
-                for cellule in ligne:
-                    pg = cellule.get("/Pg")
-                    if pg is None:
-                        continue
-                    cle = pg.objgen if pg.is_indirect else None
-                    if cle in pages_vues:
-                        continue
-                    pages_vues.add(cle)
-                    for page in self._pdf.pages:
-                        if page.obj.objgen == cle:
-                            self._textes_page.update(
-                                tableaux.texte_par_mcid(self._pdf, page))
-                            break
-        except Exception:
-            pass
+        self._textes_page = tableaux.textes_cellules(
+            self._pdf, grille, self._textes)
 
         message = (f"{infos['lignes']} ligne(s), {infos['colonnes']} "
                    f"colonne(s) — {infos['nb_th']} en-tête(s), "

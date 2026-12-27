@@ -16,7 +16,8 @@ from ..core import verapdf
 class VeraPDFPanel(wx.Panel):
 
     def __init__(self, parent, get_chemin_pdf=None, on_poser_marqueur=None,
-                 get_rapport_structure=None, on_aller_au_noeud=None):
+                 get_rapport_structure=None, on_aller_au_noeud=None,
+                 numeros_fiables=None):
         super().__init__(parent)
         # Fonction fournie par la fenêtre : renvoie le chemin du PDF à valider
         # (le fichier enregistré, car veraPDF lit un fichier sur disque).
@@ -28,6 +29,9 @@ class VeraPDFPanel(wx.Panel):
         self._get_rapport_structure = get_rapport_structure
         # Fonction qui bascule sur l'onglet Structure et sélectionne un nœud.
         self._on_aller_au_noeud = on_aller_au_noeud
+        # Fonction qui dit si les numéros d'objets du verdict sont encore ceux
+        # du document en mémoire.
+        self._numeros_fiables = numeros_fiables
         self._dernier_diagnostic = ""
         self._dernier_rapport = None
         self._regles_affichees = []
@@ -421,6 +425,14 @@ class VeraPDFPanel(wx.Panel):
                 "Aucune structure n'est chargée. Ouvrez un PDF et analysez-le "
                 "d'abord (l'onglet Structure doit être rempli).",
                 "Structure non chargée", wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+        if self._numeros_fiables is not None and not self._numeros_fiables():
+            wx.MessageBox(
+                "Le document a changé depuis cette validation : le numéro "
+                "donné par veraPDF pourrait désigner un autre élément.\n\n"
+                "Enregistrez, puis relancez la validation.",
+                "Validation périmée", wx.OK | wx.ICON_INFORMATION,
             )
             return
         noeud = trouver_noeud_par_objgen(rapport.racine, og)

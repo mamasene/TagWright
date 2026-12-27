@@ -25,6 +25,8 @@ travail plus fin : le module signale ces cas plutôt que de deviner.
 import pikepdf
 from pikepdf import Name, Dictionary, Array
 
+from . import contenu
+
 
 SCOPES = ("Column", "Row", "Both")
 
@@ -280,66 +282,48 @@ def appliquer_corrections(pdf, actions) -> int:
 
 def texte_par_mcid(pdf, page) -> dict:
     """
-    Extrait le texte affiché pour chaque séquence marquée d'une page.
+    Texte affiché pour chaque séquence marquée d'une page : {mcid: texte}.
 
-    Renvoie {mcid: texte}. Sans cela, une cellule dont le contenu est dans le
-    flux de la page (et non dans un ActualText) apparaîtrait vide dans
-    l'interface — ce qui empêcherait l'auditeur de décider quelle portée
-    attribuer, puisqu'il ne saurait pas ce que contient la cellule.
+    Sans cela, une cellule dont le contenu est dans le flux de la page (et non
+    dans un ActualText) apparaîtrait vide, et l'auditeur ne pourrait pas
+    décider quelle portée lui attribuer.
     """
-    import re
+    index = contenu.index_des_pages(pdf).get(page.obj.objgen)
+    return {mcid: texte
+            for (p, mcid), texte in contenu.textes_marques(pdf).items()
+            if p == index}
+
+
+def textes_cellules(pdf, grille, textes: dict) -> dict:
+    """
+    {numéro d'objet de la cellule: texte affiché}. textes vient de
+    contenu.textes_marques. Vaut pour un tableau sur plusieurs pages et pour
+    des cellules qui contiennent elles-mêmes des paragraphes.
+    """
+    index = contenu.index_des_pages(pdf)
     resultat = {}
-    try:
-        contenu = page.Contents.read_bytes()
-    except Exception:
-        return resultat
-
-    for m in re.finditer(
-        rb'/\w+\s*<<[^>]*/MCID\s+(\d+)[^>]*>>\s*BDC(.*?)\bEMC\b',
-        contenu, flags=re.DOTALL,
-    ):
-        try:
-            mcid = int(m.group(1))
-        except ValueError:
-            continue
-        resultat[mcid] = _texte_du_fragment(m.group(2))
+    for ligne in grille:
+        for cellule in ligne:
+            if cellule.is_indirect:
+                page = contenu.page_heritee(cellule, index)
+                resultat[cellule.objgen] = " ".join(
+                    t for genre, p, mcid
+                    in contenu.contenu_structure(cellule, index, page)
+                    if genre == "mcid" and (t := textes.get((p, mcid))))
     return resultat
-
-
-def _texte_du_fragment(fragment: bytes) -> str:
-    """
-    Récupère le texte lisible d'un fragment de flux de contenu.
-
-    Gère les deux formes d'affichage : les chaînes littérales entre
-    parenthèses, et les tableaux de l'opérateur TJ. Les chaînes
-    hexadécimales (fréquentes avec les polices incorporées) ne sont pas
-    décodables sans la table de la police : elles sont ignorées plutôt que
-    de produire du charabia.
-    """
-    import re
-    morceaux = []
-    # Chaînes littérales : (texte) Tj  ou  [(a) -20 (b)] TJ
-    for m in re.finditer(rb'\(((?:\\.|[^()\\])*)\)', fragment):
-        brut = m.group(1)
-        # Déséchapper les séquences PDF usuelles.
-        brut = brut.replace(rb'\(', b'(').replace(rb'\)', b')')
-        brut = brut.replace(rb'\\', b'\\')
-        morceaux.append(brut)
-    if not morceaux:
-        return ""
-    texte = b"".join(morceaux).decode("latin-1", "replace")
-    return " ".join(texte.split())
 
 
 def texte_cellule(cellule, textes_page: dict = None) -> str:
     """
     Libellé lisible d'une cellule : ActualText ou Alt s'ils existent, sinon
-    le texte réellement affiché, retrouvé par le MCID.
+    le texte réellement affiché, retrouvé par la cellule ou par le MCID.
     """
     for cle in ("/ActualText", "/Alt"):
         v = cellule.get(cle)
         if v is not None:
             return str(v)
+    if textes_page and cellule.is_indirect and cellule.objgen in textes_page:
+        return textes_page[cellule.objgen]
     if textes_page:
         k = cellule.get("/K")
         # Cas simple : /K est directement un MCID.

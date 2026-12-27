@@ -11,14 +11,29 @@ import io
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
+
 import pikepdf
 
+from . import contenu, garde_fou
 from . import metadata as meta_mod
+from .structure import lire_structure
 from .validations import Validations
+
+# Mémoire réservée aux états qu'on peut annuler.
+BUDGET_HISTORIQUE = 200 * 1024 * 1024
 
 
 class DocumentError(Exception):
     """Erreur liée à l'ouverture ou la sauvegarde d'un PDF."""
+
+
+@dataclass
+class Etat:
+    """Le document à un instant donné, avec les validations de l'auditeur."""
+    donnees: bytes
+    validations: set
+    libelle: str = ""
 
 
 class Document:
@@ -28,7 +43,17 @@ class Document:
         self._pdf = None
         self._chemin = None
         self._deja_sauvegardes = set()
+        self._reinitialiser_historique()
         self.validations = Validations()
+
+    def _reinitialiser_historique(self):
+        self._annulables: list = []
+        self._retablissables: list = []
+        self._textes = None
+        # Faux après une annulation : les numéros d'objets en mémoire ne sont
+        # alors plus ceux du fichier sur le disque.
+        self.numeros_du_disque = True
+        self._structure_modifiee = False
 
     # --------------------------------------------------------------- état
     @property
@@ -79,6 +104,120 @@ class Document:
         self._exiger_ouvert()
         meta_mod.ecrire_metadonnees(self._pdf, meta)
 
+    # --------------------------------------------------- texte des éléments
+    def textes(self) -> dict:
+        """{(page, mcid): texte}, gardé tant que le contenu ne change pas."""
+        self._exiger_ouvert()
+        if self._textes is None:
+            self._textes = contenu.textes_marques(self._pdf)
+        return self._textes
+
+    # ------------------------------------------- opérations et annulation
+    def capturer(self) -> Etat:
+        """L'état actuel, à passer à memoriser() si une modification suit."""
+        self._exiger_ouvert()
+        return Etat(contenu.octets(self._pdf), self.validations.copie())
+
+    def memoriser(self, etat: Etat, libelle: str) -> None:
+        """Rend annulable la modification faite depuis cet état."""
+        etat.libelle = libelle
+        self._annulables.append(etat)
+        self._retablissables = []
+        while len(self._annulables) > 1 and \
+                sum(len(e.donnees) for e in self._annulables) \
+                > BUDGET_HISTORIQUE:
+            self._annulables.pop(0)
+
+    def executer(self, libelle: str, operation):
+        """
+        Exécute operation(pdf) sous contrôle : si elle échoue, ou si elle
+        change le texte ou l'apparence d'une page, le document revient à son
+        état précédent et l'exception est transmise.
+
+        L'arbre affiché doit être relu ensuite, dans tous les cas.
+        """
+        avant = self.capturer()
+        reference = garde_fou.empreintes(avant.donnees)
+        valides = self._objets_valides()
+        try:
+            resultat = operation(self._pdf)
+            differences = garde_fou.ecarts(
+                reference, garde_fou.empreintes(contenu.octets(self._pdf)))
+            if differences:
+                raise garde_fou.RenduModifie(differences)
+        except Exception:
+            self._restaurer(avant)
+            raise
+        self._textes = None
+        self._structure_modifiee = True
+        self._suivre_validations(valides)
+        self.memoriser(avant, libelle)
+        return resultat
+
+    def executer_par_page(self, libelle: str, operation):
+        """
+        Comme executer(), avec operation(pdf, pages exclues) : si des pages
+        sont en écart, on recommence une fois en les laissant de côté.
+        """
+        try:
+            return self.executer(libelle, lambda pdf: operation(pdf, set()))
+        except garde_fou.RenduModifie as e:
+            exclues = e.pages
+        return self.executer(libelle, lambda pdf: operation(pdf, exclues))
+
+    @property
+    def libelle_annuler(self):
+        return self._annulables[-1].libelle if self._annulables else None
+
+    @property
+    def libelle_retablir(self):
+        return self._retablissables[-1].libelle \
+            if self._retablissables else None
+
+    def annuler(self) -> str:
+        """Revient avant la dernière modification. Renvoie son libellé."""
+        return self._echanger(self._annulables, self._retablissables)
+
+    def retablir(self) -> str:
+        return self._echanger(self._retablissables, self._annulables)
+
+    def _echanger(self, source, destination) -> str:
+        if not source:
+            raise DocumentError("Rien à annuler ou à rétablir.")
+        actuel = self.capturer()
+        etat = source[-1]
+        self._restaurer(etat)
+        source.pop()
+        actuel.libelle = etat.libelle
+        destination.append(actuel)
+        return etat.libelle
+
+    def _restaurer(self, etat: Etat) -> None:
+        nouveau = _ouvrir_octets(etat.donnees)
+        self._pdf.close()
+        self._pdf = nouveau
+        self._textes = None
+        self.numeros_du_disque = False
+        self._structure_modifiee = True
+        self.validations.remplacer(etat.validations)
+
+    def _objets_valides(self) -> set:
+        """Numéros des éléments validés : ils survivent à un déplacement."""
+        return {n._objgen for n in self._noeuds()
+                if n._objgen and self.validations.est_valide(n)}
+
+    def _suivre_validations(self, valides: set) -> None:
+        self.validations.remplacer(
+            n._chemin for n in self._noeuds() if n._objgen in valides)
+
+    def _noeuds(self):
+        pile = [lire_structure(self._pdf).racine]
+        while pile:
+            noeud = pile.pop()
+            if noeud is not None:
+                yield noeud
+                pile += noeud.enfants
+
     # ------------------------------------------------------------ sauvegarde
     def enregistrer_sous(self, chemin_sortie: str) -> list:
         """
@@ -94,8 +233,13 @@ class Document:
         return self._enregistrer_vers(chemin_sortie)
 
     def enregistrer_validations(self) -> None:
-        """Enregistre uniquement le fichier compagnon de validations."""
-        if self._chemin:
+        """
+        Enregistre uniquement le fichier compagnon de validations.
+
+        Les validations sont repérées par leur place dans l'arbre : si l'arbre
+        a changé, elles attendent l'enregistrement du PDF.
+        """
+        if self._chemin and not self._structure_modifiee:
             self.validations.enregistrer(self._chemin)
 
     def ecraser_original(self) -> list:
@@ -153,6 +297,8 @@ class Document:
         self._pdf.close()
         self._pdf = nouveau
         self._chemin = destination
+        self.numeros_du_disque = True
+        self._structure_modifiee = False
 
         try:
             self.validations.enregistrer(destination)
@@ -181,6 +327,7 @@ class Document:
         self._pdf = None
         self._chemin = None
         self._deja_sauvegardes = set()
+        self._reinitialiser_historique()
 
     # --------------------------------------------------------------- interne
     def _exiger_ouvert(self):

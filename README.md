@@ -2,14 +2,13 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : 0.1.0, en développement.** Gardez toujours une copie de vos
+**Version actuelle : 0.2.0, en développement.** Gardez toujours une copie de vos
 documents.
 
-> **Fonctions suspendues.** Le balisage automatique du contenu et le marquage
-> automatique des artefacts sont désactivés : ils pouvaient déplacer ou altérer
-> du texte et déclarer décoratives des images informatives. Ils reviendront
-> avec un nouveau moteur. Voir [l'audit](docs/AUDIT.md) et
-> [le plan d'action](docs/PLAN.md).
+> **Balisage automatique : expérimental.** TagWright compare le texte, sa
+> position et l'image de chaque page avant et après, et annule tout écart. Ce
+> contrôle protège l'apparence du document ; il ne dit pas si les titres et les
+> paragraphes proposés sont justes. Relisez toujours l'arbre obtenu.
 
 **Ce que l'audit couvre.** L'onglet Audit ne contrôle que quelques points :
 présence du balisage, langue, titre du document, textes alternatifs manquants,
@@ -68,13 +67,18 @@ d'écran c'est un mur de texte.
 ### Édition de la structure (nouveau)
 
 Dans l'onglet Structure, le panneau de propriétés (à droite) est désormais
-**éditable**. Pour l'élément sélectionné, vous pouvez :
+**éditable**. Chaque élément y est nommé par le texte qu'il affiche. Pour l'élément sélectionné, vous pouvez :
 - modifier son **rôle** (liste déroulante : H1, P, Figure, Table…) ;
 - saisir son **texte alternatif** ;
-- le **marquer comme décoratif** (artefact) s'il ne porte pas d'information.
+- le **marquer comme décoratif** (artefact) s'il ne porte pas d'information :
+  il sort alors de l'arbre et son contenu est déclaré décoratif dans la page.
 
 Cliquez « Appliquer les modifications » (ou utilisez le bouton artefact).
 Le marqueur de problème et l'audit se mettent à jour aussitôt.
+
+**Annuler et rétablir** : Ctrl+Z et Ctrl+Y, ou le menu Édition. Dans un champ de
+saisie, ces touches agissent sur votre frappe. Les champs de l'onglet
+Métadonnées ne font pas partie de cet historique.
 
 **Aide pour les images en série** : « Outils > Figure suivante sans texte
 alternatif » (Ctrl+G) saute directement à la prochaine image non décrite ;
@@ -207,84 +211,53 @@ vous qui décidez du type standard le plus approprié au contenu réel de
 l'élément. Après application, enregistrez puis relancez la validation veraPDF
 pour confirmer.
 
-## Créer le balisage d'un PDF non balisé
+## Créer le balisage d'un PDF non balisé (expérimental)
 
-**Suspendu dans cette version**, à une exception près : sur un document déjà
-balisé mais sans titre, TagWright propose toujours de détecter les titres. Cette
-opération ne change que les rôles, pas le contenu des pages. La suite décrit le
-fonctionnement prévu.
+Menu Outils → « Créer le balisage (expérimental) ».
 
-Menu Outils → « Créer le balisage (PDF non balisé) ». Sur un document qui n'a
-aucune structure, TagWright pose le socle d'un PDF balisé :
+1. TagWright demande la **langue** si les métadonnées ne l'indiquent pas. Il ne
+   la suppose jamais.
+2. Il regroupe le texte en **paragraphes** et propose des **titres**, d'après la
+   taille réelle des caractères : la taille la plus courante est celle du corps,
+   les textes courts nettement plus grands deviennent H1, H2, etc.
+3. Il vous fait décider du sort des **images et tracés** (voir plus bas).
 
-- la déclaration MarkInfo/Marked ;
-- la racine de l'arbre de structure (StructTreeRoot) ;
-- un élément de groupement Document (la norme interdit de placer du contenu
-  directement sous la racine) ;
-- la table des parents (ParentTree) et la clé StructParents de chaque page,
-  indispensables aux technologies d'assistance ;
-- la langue du document si elle manque.
+**Ce qui est contrôlé.** Avant et après l'opération, TagWright compare chaque
+page : texte, position de chaque caractère et image au pixel près. Si une page
+diffère, elle est laissée intacte et signalée. Une page que TagWright ne sait
+pas lire avec certitude est refusée, avec la raison. Ctrl+Z annule chaque étape.
 
-Une fois le socle posé, TagWright propose de **baliser le contenu** : chaque
-bloc de texte de chaque page est entouré d'un marqueur (MCID) dans le flux de
-contenu, et relié à un élément de structure dans l'arbre. La table des parents
-est mise à jour en conséquence, pour que les technologies d'assistance
-retrouvent la correspondance.
+**Ce qui n'est pas encore reconnu.** Listes, tableaux et liens deviennent de
+simples paragraphes. L'ordre de lecture est celui dans lequel la page a été
+écrite, ce qui peut différer de l'ordre visuel. Le texte arabe ou hébreu peut
+s'afficher à l'envers dans l'arbre, selon le logiciel d'origine. Une page
+numérisée, sans texte, demande une reconnaissance de caractères.
 
-**Détection automatique des titres.** TagWright analyse les tailles de police
-du document : la taille dominante est considérée comme le corps de texte, et
-les tailles supérieures deviennent des titres, de la plus grande (H1) à la
-plus petite. Sur un document type, cela produit une hiérarchie H1 / H2 / H3
-navigable au lecteur d'écran.
+La détection des titres est une **aide, pas une vérité** : une grande police
+peut servir à autre chose. C'est là que votre jugement d'auditeur intervient.
 
-Le découpage se fait au niveau de la **ligne de texte**, et non du changement
-de police : couper à chaque changement de police fragmenterait les mots (un
-terme en gras au milieu d'une phrase, par exemple) et dégraderait la lecture.
-Le nouveau moteur devra laisser le texte et sa position identiques.
+Selon l'état du document :
+- **des pages ne sont pas balisées** → TagWright balise ces pages-là, sans
+  toucher aux autres ;
+- **balisé mais sans aucun titre** → il propose de transformer en titres les
+  paragraphes écrits en plus grand. Seuls des rôles changent ;
+- **déjà balisé avec des titres** → rien à créer ; utilisez l'onglet Structure.
 
-Cette détection est une **aide, pas une vérité**. Un document peut employer
-une grande police pour autre chose qu'un titre. Relisez la structure et
-corrigez les rôles dans l'onglet Structure : c'est là que votre jugement
-d'auditeur intervient, et aucun outil ne peut le remplacer.
+## Décider des images et des éléments décoratifs
 
-Le texte visible ne doit jamais être modifié par cette opération. Le moteur
-actuel ne le garantit pas : c'est la raison de sa suspension.
-
-Le menu s'adapte à l'état du document :
-- **aucune structure** → création du socle, puis proposition de baliser le
-  contenu ;
-- **socle déjà présent mais contenu non balisé** (par exemple un document
-  repris plus tard) → proposition directe de baliser le contenu ;
-- **document balisé mais sans aucun titre** (tous les éléments en paragraphe,
-  par exemple issu d'un autre outil ou d'un balisage sommaire) → proposition
-  de détecter les titres et de requalifier les éléments concernés. Le contenu
-  et les marqueurs existants ne sont pas touchés : seuls les rôles changent ;
-- **document déjà balisé avec des titres** → rien à créer ; le menu renvoie
-  vers l'onglet Structure pour l'améliorer.
-
-Sur un document déjà balisé, TagWright conserve le découpage existant. Si un
-titre et son paragraphe avaient été regroupés dans un même élément, ils le
-restent : la détection est alors moins fine qu'un balisage créé de zéro. C'est
-le prix de la préservation du travail déjà fait.
-
-Une page déjà marquée n'est jamais marquée deux fois : un double marquage
-créerait des identifiants en double et casserait la cohérence du document.
-
-## Marquer les éléments décoratifs (artefacts)
-
-**Suspendu dans cette version** : le moteur actuel ne distingue pas une image
-informative d'un simple décor. La suite décrit le fonctionnement prévu.
-
-Menu Outils → « Marquer les éléments décoratifs (artefacts) ».
+Menu Outils → « Images et éléments décoratifs ». Ce dialogue s'ouvre aussi à la
+fin du balisage.
 
 La norme PDF/UA (clause 7.1) exige que **tout** le contenu d'une page soit
-soit balisé comme contenu réel, soit déclaré décoratif. Rien ne doit rester
-sans qualification. Après le balisage du texte, il reste généralement des
-éléments graphiques — filets de séparation, fonds colorés, bordures — qui
-n'apportent aucune information : ils doivent être marqués comme artefacts
-pour que les lecteurs d'écran les ignorent explicitement.
+balisé ou déclaré décoratif. La liste présente chaque image, dessin, filet ou
+fond qui n'a pas de statut, avec sa taille, sa place dans la page et le texte
+qui le précède. La première colonne donne la décision :
+- **Figure à décrire** : une Figure est ajoutée à l'arbre, au bon endroit. Elle
+  reste signalée en erreur tant qu'elle n'a pas de texte alternatif ;
+- **Décoratif** : les lecteurs d'écran l'ignoreront.
 
-TagWright repérera ces éléments et vous les soumettra avant de les marquer.
+Espace change la décision. Seuls les filets, cadres, puces et fonds de texte
+sont proposés comme décoratifs ; une image ne l'est jamais d'office.
 
 ## Exporter un rapport d'audit
 
@@ -420,6 +393,7 @@ concorder.
     ├── main.py               Lanceur
     ├── pyproject.toml        Dépendances et réglages des outils
     ├── docs/                 Audit et plan d'action
+    ├── outils/               Contrôle du moteur sur un dossier de PDF
     ├── script/               Installation de veraPDF
     ├── tests/
     └── tagwright/
@@ -435,8 +409,11 @@ concorder.
     python -m ruff check .
     python -m mypy
 
-Deux tests de `tests/test_position_texte.py` sont en « échec attendu » (xfail) :
-ils décrivent ce que le nouveau moteur de balisage devra réussir.
+Pour éprouver le moteur de balisage sur un dossier de PDF, sans les modifier :
+
+    python outils/controle_corpus.py DOSSIER
+
+Le script échoue si une page change de texte ou d'apparence sans être refusée.
 
 N'ajoutez jamais de document privé ou de client au dépôt.
 

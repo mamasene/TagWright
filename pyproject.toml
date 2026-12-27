@@ -13,6 +13,8 @@ dynamic = ["version"]
 dependencies = [
     "pikepdf>=9",
     "pdfminer.six>=20221105",
+    # Contrôle du rendu avant/après : sans lui, le balisage est refusé.
+    "pypdfium2>=5",
     # Pas de paquet précompilé pour Linux sur PyPI : l'installer via la
     # distribution. Le noyau (tagwright.core) fonctionne sans.
     "wxPython>=4.2.5; sys_platform != 'linux'",
@@ -40,10 +42,6 @@ target-version = "py311"
 [tool.ruff.lint]
 # Erreurs réelles uniquement : ni style, ni mise en forme pour l'instant.
 select = ["E9", "F", "B"]
-
-[tool.ruff.lint.per-file-ignores]
-# Module réécrit à l'étape 1 du plan : laissé tel quel d'ici là.
-"tagwright/core/balisage.py" = ["F", "B"]
 
 [tool.mypy]
 files = ["tagwright/core"]
