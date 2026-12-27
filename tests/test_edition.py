@@ -97,7 +97,7 @@ def test_role_invalide_rejete():
     fig = _trouver(rap.racine, "Figure")
     try:
         edition.changer_role(fig, "RoleQuiNexistePas")
-        assert False, "aurait dû lever EditionError"
+        raise AssertionError("aurait dû lever EditionError")
     except edition.EditionError:
         pass
     doc.fermer()
@@ -114,7 +114,7 @@ def test_recalcul_compteur_apres_edition():
     'sans texte alternatif'.
     """
     import tempfile, os
-    from tagwright.core.structure import lire_structure, recalculer_rapport, ERREUR
+    from tagwright.core.structure import lire_structure, recalculer_rapport
     d = tempfile.mkdtemp()
     src = os.path.join(d, "s.pdf")
     _pdf_avec_figure(src)
@@ -162,7 +162,7 @@ def test_alt_persiste_dans_arbre_imbrique():
     vérification se fait via get_object (le parcours d'arbre peut renvoyer
     des copies détachées). Reproduit le bug de sauvegarde réel."""
     import tempfile
-    from tagwright.core.structure import lire_structure, recalculer_rapport
+    from tagwright.core.structure import lire_structure
     d = tempfile.mkdtemp()
     src, out = os.path.join(d, "s.pdf"), os.path.join(d, "o.pdf")
     # Construire un arbre imbriqué : Document > Part > 3 Figures

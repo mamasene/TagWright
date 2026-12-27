@@ -99,7 +99,7 @@ def test_scope_invalide_refuse():
     g = tableaux.lire_grille(_table_de(pdf))
     try:
         tableaux.definir_scope(pdf, g[0][0], "Diagonal")
-        assert False, "aurait dû lever ValueError"
+        raise AssertionError("aurait dû lever ValueError")
     except ValueError:
         pass
     pdf.close()

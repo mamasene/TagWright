@@ -13,7 +13,6 @@ que lors d'une sauvegarde explicite (Document.enregistrer_sous / ecraser).
 Aucune dépendance à l'interface.
 """
 
-import pikepdf
 from pikepdf import Name, String
 
 from .structure import NoeudStructure

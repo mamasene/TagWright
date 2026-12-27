@@ -66,7 +66,7 @@ def test_refus_cible_non_standard():
     pdf = pikepdf.open(chemin)
     try:
         rolemap.definir_correspondance(pdf, "MonType", "PasStandard")
-        assert False, "aurait dû lever ValueError"
+        raise AssertionError("aurait dû lever ValueError")
     except ValueError:
         pass
     pdf.close()

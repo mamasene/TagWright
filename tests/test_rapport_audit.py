@@ -108,12 +108,24 @@ def test_rapport_avec_verapdf():
 </rule>
 </details></validationReport></job></jobs></report>'''
     rv = verapdf._parser_rapport_xml(xml, "ua1")
+    rv.empreinte = verapdf.empreinte_fichier(chemin)
     d = rapport_audit.rassembler_donnees(doc, rap, rapport_verapdf=rv)
     assert d["verapdf"] is not None
     assert d["verapdf"]["conforme"] is False
     md = rapport_audit.generer_markdown(d)
     assert "veraPDF" in md
     assert "7.3" in md
+
+    # Le verdict d'un autre document, ou d'une version modifiée, est écarté.
+    perimes = [rapport_audit.rassembler_donnees(
+        doc, rap, rapport_verapdf=rv, modifie=True)]
+    rv.empreinte = "0" * 64
+    perimes.append(rapport_audit.rassembler_donnees(
+        doc, rap, rapport_verapdf=rv))
+    for d in perimes:
+        assert d["verapdf"] is None and d["verapdf_perime"] is True
+        assert "non incluse" in rapport_audit.generer_markdown(d)
+        assert "non incluse" in rapport_audit.generer_html(d)
     doc.fermer()
 
 

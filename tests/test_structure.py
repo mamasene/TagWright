@@ -6,7 +6,7 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pikepdf
 from pikepdf import Name, Dictionary, Array, String
-from tagwright.core.structure import lire_structure, ERREUR, A_VERIFIER
+from tagwright.core.structure import lire_structure
 
 
 def _pdf_non_balise():

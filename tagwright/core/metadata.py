@@ -19,9 +19,8 @@ Points d'accessibilité importants gérés ici :
    de titre. C'est recommandé PDF/UA. On le lit et on l'expose.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import pikepdf
-from pikepdf import Name
 
 
 @dataclass
@@ -77,10 +76,16 @@ def ecrire_metadonnees(pdf: pikepdf.Pdf, meta: Metadonnees) -> None:
     with pdf.open_metadata(update_docinfo=True) as xmp:
         # dc:title et dc:description sont des "Lang Alt" : pikepdf les gère
         # mieux en scalaire. dc:creator est un "Seq" (liste ordonnée d'auteurs).
-        _poser_ou_effacer(xmp, "dc:title", meta.titre, liste=False)
-        _poser_ou_effacer(xmp, "dc:creator", meta.auteur, liste=True)
-        _poser_ou_effacer(xmp, "dc:description", meta.sujet, liste=False)
-        _poser_ou_effacer(xmp, "pdf:Keywords", meta.mots_cles, liste=False)
+        _poser_ou_effacer(xmp, "dc:title", meta.titre)
+        # Auteurs inchangés : on n'y touche pas, pour garder la liste exacte.
+        if meta.auteur.strip() != _joindre(xmp.get("dc:creator", "")).strip():
+            auteurs = separer_auteurs(meta.auteur)
+            if auteurs:
+                xmp["dc:creator"] = auteurs
+            elif "dc:creator" in xmp:
+                del xmp["dc:creator"]
+        _poser_ou_effacer(xmp, "dc:description", meta.sujet)
+        _poser_ou_effacer(xmp, "pdf:Keywords", meta.mots_cles)
 
     # Langue : on l'écrit sur le catalogue racine (exigence lecteur d'écran).
     if meta.langue.strip():
@@ -110,11 +115,11 @@ def _ecrire_display_doc_title(pdf: pikepdf.Pdf, valeur: bool) -> None:
     pdf.Root.ViewerPreferences.DisplayDocTitle = valeur
 
 
-def _poser_ou_effacer(xmp, cle, valeur, liste):
+def _poser_ou_effacer(xmp, cle, valeur):
     """Pose la valeur si non vide, sinon supprime la clé."""
     valeur = (valeur or "").strip()
     if valeur:
-        xmp[cle] = [valeur] if liste else valeur
+        xmp[cle] = valeur
     elif cle in xmp:
         del xmp[cle]
 
@@ -127,10 +132,18 @@ def _premier(v):
 
 
 def _joindre(v):
-    """dc:creator est une liste d'auteurs ; on les joint par des virgules."""
+    """
+    dc:creator est une liste d'auteurs ; on les joint par des points-virgules,
+    car une virgule peut faire partie d'un nom (« Diop, Awa »).
+    """
     if isinstance(v, (list, tuple)):
-        return ", ".join(str(x) for x in v)
+        return "; ".join(str(x) for x in v)
     return str(v) if v else ""
+
+
+def separer_auteurs(texte: str) -> list:
+    """« Awa Diop; Jean Martin » -> ["Awa Diop", "Jean Martin"]"""
+    return [a.strip() for a in (texte or "").split(";") if a.strip()]
 
 
 def _texte(v):

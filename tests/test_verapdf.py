@@ -103,7 +103,7 @@ def test_pont_verapdf_vers_arbre():
     """Le pont contexte veraPDF -> nœud de l'arbre fonctionne."""
     import tempfile, os
     import pikepdf
-    from pikepdf import Name, Dictionary, Array, String
+    from pikepdf import Name, Dictionary, Array
     from tagwright.core.structure import (lire_structure,
                                           trouver_noeud_par_objgen)
     d = tempfile.mkdtemp()

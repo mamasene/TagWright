@@ -13,6 +13,7 @@ Phase 3 : lecture du vrai arbre de structure + onglet Audit.
 import os
 import wx
 
+from .. import __version__
 from ..core.document import Document, DocumentError
 from ..core.structure import lire_structure
 from .tag_tree_panel import TagTreePanel
@@ -21,6 +22,12 @@ from .metadata_panel import MetadataPanel
 from .audit_panel import AuditPanel
 from .verapdf_panel import VeraPDFPanel
 from .a11y import announce
+
+# Balisage automatique du contenu et marquage des artefacts : désactivés, car
+# ils peuvent déplacer ou altérer du texte et déclarer décoratives des images
+# informatives (constats C1, C2 et C4 de docs/AUDIT.md). À réactiver quand le
+# nouveau moteur respectera le critère de sortie de l'étape 1 (docs/PLAN.md).
+BALISAGE_CONTENU_ACTIF = False
 
 ID_FOCUS_META = wx.NewIdRef()
 ID_FOCUS_ARBRE = wx.NewIdRef()
@@ -80,7 +87,7 @@ class MainFrame(wx.Frame):
         menu_fichier.Append(wx.ID_OPEN, "&Ouvrir un PDF…\tCtrl+O")
         menu_fichier.AppendSeparator()
         menu_fichier.Append(ID_ENREGISTRER_SOUS,
-                            "Enregistrer &sous…\tCtrl+Maj+S")
+                            "Enregistrer &sous…\tCtrl+Shift+S")
         menu_fichier.Append(ID_RAPPORT_AUDIT,
                             "&Exporter le rapport d'audit…")
         menu_fichier.Append(ID_ECRASER,
@@ -234,6 +241,8 @@ class MainFrame(wx.Frame):
             wx.MessageBox(str(e), "Erreur d'ouverture", wx.OK | wx.ICON_ERROR)
             return
 
+        # Le verdict veraPDF du document précédent ne vaut pas pour celui-ci.
+        self.verapdf_panel.reinitialiser()
         # Métadonnées
         self.metadata_panel.charger(self.doc.lire_metadonnees())
         # Structure + audit
@@ -267,6 +276,8 @@ class MainFrame(wx.Frame):
         """
         if self.doc.est_ouvert:
             self._analyser_et_charger()
+            # Le fichier a changé : un verdict antérieur ne vaut plus.
+            self.verapdf_panel.marquer_perime()
 
     def _sur_rapport_audit(self, event):
         """Exporte un rapport d'audit lisible (HTML ou Markdown)."""
@@ -295,6 +306,7 @@ class MainFrame(wx.Frame):
                 self.doc, self._rapport,
                 rapport_verapdf=rap_vera,
                 validations=self.doc.validations,
+                modifie=self._modifie,
             )
             rapport_audit.enregistrer(donnees, chemin)
         except Exception as e:
@@ -308,8 +320,12 @@ class MainFrame(wx.Frame):
             f"Rapport enregistré :\n{chemin}\n\n"
             f"Il récapitule {nb_err} erreur(s) certaine(s) et {nb_ver} "
             f"point(s) à vérifier"
-            + (", ainsi que le verdict veraPDF" if rap_vera else "")
-            + ".\n\nLe rapport est lui-même accessible : vous pouvez le "
+            + (", ainsi que le verdict veraPDF" if donnees["verapdf"] else "")
+            + "."
+            + ("\n\nLe verdict veraPDF n'est PAS inclus : il ne porte pas "
+               "sur la version actuelle du document."
+               if donnees["verapdf_perime"] else "")
+            + "\n\nLe rapport est lui-même accessible : vous pouvez le "
             "relire au lecteur d'écran ou le transmettre tel quel.",
             "Rapport exporté", wx.OK | wx.ICON_INFORMATION,
         )
@@ -430,6 +446,9 @@ class MainFrame(wx.Frame):
         if not self.doc.est_ouvert:
             self._dire_aucun_doc()
             return
+        if not BALISAGE_CONTENU_ACTIF:
+            self._dire_fonction_suspendue()
+            return
         from ..core import balisage
         if not balisage.est_balise(self.doc._pdf):
             wx.MessageBox(
@@ -523,6 +542,10 @@ class MainFrame(wx.Frame):
                 "rôles, ajouter des descriptions) et l'audit.",
                 "Document déjà balisé", wx.OK | wx.ICON_INFORMATION,
             )
+            return
+
+        if not BALISAGE_CONTENU_ACTIF:
+            self._dire_fonction_suspendue()
             return
 
         # Cas 2 : le socle existe mais le contenu n'est pas balisé.
@@ -842,7 +865,7 @@ class MainFrame(wx.Frame):
             chemin = dlg.GetPath()
         self.doc.appliquer_metadonnees(self.metadata_panel.recuperer())
         try:
-            self.doc.enregistrer_sous(chemin)
+            avertissements = self.doc.enregistrer_sous(chemin)
         except DocumentError as e:
             wx.MessageBox(str(e), "Erreur", wx.OK | wx.ICON_ERROR)
             return
@@ -854,14 +877,17 @@ class MainFrame(wx.Frame):
         self._maj_titre_fenetre()
         self.SetStatusText(f"Enregistré sous : {os.path.basename(chemin)}")
         announce("Enregistré sous un nouveau fichier")
+        self._dire_avertissements(avertissements)
 
     def _sur_ecraser(self, event):
         if not self.doc.est_ouvert:
             self._dire_aucun_doc()
             return
         reponse = wx.MessageBox(
-            f"Écraser définitivement le fichier d'origine ?\n\n"
-            f"{self.doc.nom_fichier}\n\nContinuer ?",
+            f"Remplacer le fichier d'origine ?\n\n"
+            f"{self.doc.nom_fichier}\n\n"
+            "La version précédente sera conservée à côté, avec l'extension "
+            ".bak.\n\nContinuer ?",
             "Confirmer l'écrasement",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
         )
@@ -869,7 +895,7 @@ class MainFrame(wx.Frame):
             return
         self.doc.appliquer_metadonnees(self.metadata_panel.recuperer())
         try:
-            self.doc.ecraser_original()
+            avertissements = self.doc.ecraser_original()
         except DocumentError as e:
             wx.MessageBox(str(e), "Erreur", wx.OK | wx.ICON_ERROR)
             return
@@ -878,6 +904,7 @@ class MainFrame(wx.Frame):
         self._maj_titre_fenetre()
         self.SetStatusText(f"Fichier d'origine écrasé : {self.doc.nom_fichier}")
         announce("Fichier d'origine enregistré")
+        self._dire_avertissements(avertissements)
 
     def _sur_fermer_pdf(self, event):
         if not self.doc.est_ouvert:
@@ -888,6 +915,7 @@ class MainFrame(wx.Frame):
         self.metadata_panel.activer(False)
         self.tree_panel.charger_rapport(_RapportVide())
         self.audit_panel.charger_rapport(_RapportVide())
+        self.verapdf_panel.reinitialiser()
         self._rapport = None
         self._modifie = False
         self._maj_titre_fenetre()
@@ -918,11 +946,12 @@ class MainFrame(wx.Frame):
         wx.MessageBox(
             "TagWright\n"
             "Éditeur de PDF accessible, pensé pour NVDA dès le départ.\n\n"
-            "Phase 4 : édition de la structure (rebalisage). On peut "
+            f"Version {__version__}. On peut "
             "ajouter les textes alternatifs, changer les rôles, marquer des "
             "images comme décoratives, sur les PDF déjà balisés.\n"
             "Référentiel : WCAG 2.2 AA + PDF/UA.\n"
-            "La création de balisage pour les PDF non balisés viendra ensuite.",
+            "Le balisage automatique des PDF non balisés est suspendu.\n\n"
+            "Licence Apache 2.0.",
             "À propos de TagWright",
             wx.OK | wx.ICON_INFORMATION,
         )
@@ -941,6 +970,7 @@ class MainFrame(wx.Frame):
     def _marquer_modifie(self):
         if getattr(self.metadata_panel, "_charge_en_cours", False):
             return
+        self.verapdf_panel.marquer_perime()
         if not self._modifie:
             self._modifie = True
             self._maj_titre_fenetre()
@@ -967,6 +997,23 @@ class MainFrame(wx.Frame):
             self.SetTitle(f"{self.doc.nom_fichier}{marque} — {base}")
         else:
             self.SetTitle(base)
+
+    def _dire_avertissements(self, avertissements):
+        if avertissements:
+            wx.MessageBox("\n\n".join(avertissements), "Avertissement",
+                          wx.OK | wx.ICON_WARNING)
+
+    def _dire_fonction_suspendue(self):
+        wx.MessageBox(
+            "Cette fonction est suspendue dans cette version.\n\n"
+            "Des essais ont montré qu'elle pouvait déplacer ou altérer le "
+            "texte de certains documents, et déclarer décoratives des images "
+            "qui portent une information. Elle reviendra avec un nouveau "
+            "moteur qui contrôlera chaque page.\n\n"
+            "Votre document n'a pas été modifié.",
+            "Fonction suspendue", wx.OK | wx.ICON_INFORMATION,
+        )
+        announce("Fonction suspendue. Document non modifié.")
 
     def _dire_aucun_doc(self):
         wx.MessageBox("Aucun PDF n'est ouvert.", "Information",

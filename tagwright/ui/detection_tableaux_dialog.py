@@ -8,7 +8,6 @@ ne peut pas corriger ce qu'on ne voit pas.
 """
 
 import wx
-from ..core import detection_tableaux as detection
 from .a11y import set_accessible_name, announce
 
 

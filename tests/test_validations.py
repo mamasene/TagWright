@@ -8,7 +8,7 @@ from pikepdf import Name, Dictionary, Array, String
 from tagwright.core.document import Document
 from tagwright.core.structure import lire_structure, recalculer_rapport
 from tagwright.core import edition
-from tagwright.core.validations import Validations, chemin_compagnon
+from tagwright.core.validations import chemin_compagnon
 
 
 def _pdf_avec_figure(chemin):

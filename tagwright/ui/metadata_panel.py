@@ -59,7 +59,7 @@ class MetadataPanel(wx.Panel):
 
         # --- Auteur ---
         self.champ_auteur = self._ajouter_champ(
-            grille, "&Auteur :", "Auteur du document",
+            grille, "&Auteurs :", "Auteurs, séparés par des points-virgules",
         )
 
         # --- Sujet ---

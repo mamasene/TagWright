@@ -18,7 +18,7 @@ la distinction qui structure tout le travail d'audit dans TagWright.
 import os
 import html
 from datetime import datetime
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 
 
 def _horodatage() -> str:
@@ -34,7 +34,7 @@ def _grouper_par_critere(problemes):
 
 
 def rassembler_donnees(document, rapport, rapport_verapdf=None,
-                       validations=None) -> dict:
+                       validations=None, modifie=False) -> dict:
     """
     Rassemble les informations nécessaires au rapport.
 
@@ -42,8 +42,12 @@ def rassembler_donnees(document, rapport, rapport_verapdf=None,
     rapport : RapportStructure issu de lire_structure()
     rapport_verapdf : RapportVeraPDF éventuel (peut être None)
     validations : gestionnaire de validations de l'auditeur (peut être None)
+    modifie : vrai si des modifications ne sont pas enregistrées
+
+    Un verdict veraPDF qui porte sur un autre fichier, ou sur une version
+    antérieure de celui-ci, n'est JAMAIS repris : le rapport le signale.
     """
-    from . import metadata
+    from . import metadata, verapdf
 
     donnees = {
         "fichier": document.nom_fichier or "(sans nom)",
@@ -57,6 +61,7 @@ def rassembler_donnees(document, rapport, rapport_verapdf=None,
         "metadonnees": {},
         "marqueur_pdfua": 0,
         "verapdf": None,
+        "verapdf_perime": False,
         "nb_validations": 0,
     }
 
@@ -87,7 +92,10 @@ def rassembler_donnees(document, rapport, rapport_verapdf=None,
             pass
 
     # Verdict veraPDF.
-    if rapport_verapdf is not None:
+    if rapport_verapdf is not None and not verapdf.verdict_a_jour(
+            rapport_verapdf, document.chemin, modifie):
+        donnees["verapdf_perime"] = True
+    elif rapport_verapdf is not None:
         donnees["verapdf"] = {
             "conforme": rapport_verapdf.conforme,
             "profil": rapport_verapdf.profil,
@@ -109,6 +117,13 @@ def rassembler_donnees(document, rapport, rapport_verapdf=None,
     return donnees
 
 
+_TITRE_PERIME = "Validation veraPDF : non incluse"
+_TEXTE_PERIME = (
+    "Une validation a été effectuée, mais elle ne porte pas sur la version "
+    "actuelle de ce document. Son verdict n'est donc pas repris ici. "
+    "Enregistrez le document et relancez la validation.")
+
+
 # ------------------------------------------------------------------ Markdown
 
 def generer_markdown(donnees: dict) -> str:
@@ -116,11 +131,11 @@ def generer_markdown(donnees: dict) -> str:
     L = []
     a = L.append
 
-    a(f"# Rapport d'audit d'accessibilité")
+    a("# Rapport d'audit d'accessibilité")
     a("")
     a(f"**Document :** {donnees['fichier']}  ")
     a(f"**Date de l'audit :** {donnees['date']}  ")
-    a(f"**Outil :** TagWright — référentiels WCAG 2.2 et PDF/UA (ISO 14289)")
+    a("**Outil :** TagWright — référentiels WCAG 2.2 et PDF/UA (ISO 14289)")
     a("")
 
     # Synthèse
@@ -159,8 +174,13 @@ def generer_markdown(donnees: dict) -> str:
                 desc = r["description"].replace("|", "/")
                 a(f"| {r['specification']} §{r['clause']} | {desc} | "
                   f"{r['occurrences']} |")
-        a(f"")
+        a("")
         a(f"*veraPDF {v['version']}*")
+        a("")
+    elif donnees.get("verapdf_perime"):
+        a(f"## {_TITRE_PERIME}")
+        a("")
+        a(_TEXTE_PERIME)
         a("")
 
     # Métadonnées
@@ -327,7 +347,7 @@ ul { margin: .5rem 0; }
     if donnees["nb_validations"]:
         a(f'<li>Points validés par l\'auditeur : {donnees["nb_validations"]}</li>')
     marq = donnees["marqueur_pdfua"]
-    a(f'<li>Marqueur d\'identification PDF/UA : '
+    a('<li>Marqueur d\'identification PDF/UA : '
       + (f'<span class="ok">présent (PDF/UA-{marq})</span>' if marq
          else '<span class="erreur">absent</span>') + '</li>')
     a('</ul>')
@@ -353,19 +373,22 @@ ul { margin: .5rem 0; }
             a(tableau(["Norme et clause", "Règle", "Occurrences"], lignes,
                       "Règles PDF/UA non respectées"))
         a(f'<p class="note">veraPDF {e(v["version"])}</p>')
+    elif donnees.get("verapdf_perime"):
+        a(f'<h2>{e(_TITRE_PERIME)}</h2>')
+        a(f'<p>{e(_TEXTE_PERIME)}</p>')
 
     # Métadonnées
     m = donnees["metadonnees"]
     if m:
         a('<h2>Métadonnées du document</h2>')
-        lignes = [
+        proprietes = [
             ("Titre", m.get("titre") or "manquant"),
             ("Langue", m.get("langue") or "manquante"),
             ("Auteur", m.get("auteur") or "non renseigné"),
             ("Affichage du titre dans la barre de titre",
              "activé" if m.get("afficher_titre") else "désactivé"),
         ]
-        a(tableau(["Élément", "Valeur"], lignes, "Métadonnées"))
+        a(tableau(["Élément", "Valeur"], proprietes, "Métadonnées"))
 
     # Structure
     inv = donnees["inventaire"]

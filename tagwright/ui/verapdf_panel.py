@@ -131,6 +131,30 @@ class VeraPDFPanel(wx.Panel):
         self.liste.DeleteAllItems()
         self._maj_etat_detection()
 
+    def reinitialiser(self):
+        """Oublie le verdict : appelé quand on ouvre ou ferme un document."""
+        self._dernier_rapport = None
+        self._dernier_diagnostic = ""
+        self._regles_affichees = []
+        self._contextes_courants = []
+        self.detail.SetValue("")
+        self.liste_loc.Clear()
+        self._etat_initial()
+
+    def marquer_perime(self):
+        """Signale que le verdict affiché ne vaut plus pour le document."""
+        if self._dernier_rapport is None:
+            return
+        if self.verdict.GetLabel() == "VERDICT PÉRIMÉ":
+            return
+        self.verdict.SetLabel("VERDICT PÉRIMÉ")
+        self.verdict.SetForegroundColour(wx.Colour(150, 90, 0))
+        self.synthese.SetLabel(
+            "Le document a changé depuis la validation. Enregistrez-le, puis "
+            "relancez la validation. "
+            f"({getattr(self, '_info_validation', '')})"
+        )
+
     def _maj_etat_detection(self):
         """Affiche si veraPDF est détecté, pour que l'utilisateur le sache."""
         exe = verapdf.trouver_verapdf()
@@ -191,8 +215,9 @@ class VeraPDFPanel(wx.Panel):
 
         try:
             rap = verapdf.valider(chemin)
-        except verapdf.VeraPDFIndisponible:
+        except verapdf.VeraPDFIndisponible as e:
             self._afficher_indisponible()
+            self.synthese.SetLabel(str(e))
             return
         except Exception as e:
             # Aucune exception ne doit laisser l'écran muet.

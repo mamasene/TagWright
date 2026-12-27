@@ -26,7 +26,7 @@ def chemin_compagnon(chemin_pdf: str) -> str:
     return racine + ".tagwright.json"
 
 
-def cle_noeud(noeud) -> str:
+def cle_noeud(noeud) -> str | None:
     """
     Identifiant stable d'un nœud, basé sur sa POSITION dans l'arbre
     (le chemin depuis la racine), et non sur le numéro d'objet PDF.

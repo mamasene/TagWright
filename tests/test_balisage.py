@@ -131,7 +131,7 @@ def test_marquage_sans_socle_refuse():
     pdf = pikepdf.open(chemin)
     try:
         balisage.marquer_contenu_page(pdf, 0)
-        assert False, "aurait dû lever BalisageError"
+        raise AssertionError("aurait dû lever BalisageError")
     except balisage.BalisageError:
         pass
     pdf.close()

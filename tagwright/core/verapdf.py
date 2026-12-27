@@ -21,9 +21,12 @@ Commande type :
     verapdf -f ua1 --format xml mondocument.pdf
 """
 
+import glob
+import hashlib
 import os
 import shutil
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Optional
@@ -64,6 +67,26 @@ class RapportVeraPDF:
     version_verapdf: str = ""     # version de l'outil
     erreur: str = ""              # message si la validation a échoué à tourner
     diagnostic: str = ""          # trace technique (commande, sortie brute)
+    empreinte: str = ""           # SHA-256 du fichier réellement validé
+
+
+def empreinte_fichier(chemin: str) -> str:
+    """SHA-256 d'un fichier, qui identifie la version validée."""
+    with open(chemin, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verdict_a_jour(rapport, chemin_pdf, modifie: bool = False) -> bool:
+    """
+    Vrai si le verdict porte sur ce fichier, dans sa version actuelle, et
+    qu'aucune modification n'est en attente d'enregistrement.
+    """
+    if rapport is None or not rapport.empreinte or modifie or not chemin_pdf:
+        return False
+    try:
+        return empreinte_fichier(chemin_pdf) == rapport.empreinte
+    except OSError:
+        return False
 
 
 # ----------------------------------------------------------------- détection
@@ -113,7 +136,6 @@ def trouver_verapdf(chemin_explicite: Optional[str] = None) -> Optional[str]:
     # habituels sur chaque plateforme.
     candidats_auto = []
     if os.name == "nt":
-        import glob
         candidats_auto += [
             r"C:\veraPDF\verapdf.bat",
             r"C:\Program Files\veraPDF\verapdf.bat",
@@ -150,8 +172,6 @@ def trouver_java() -> Optional[str]:
     puis emplacements d'installation typiques sous Windows. Renvoie le dossier
     contenant java(.exe), ou None.
     """
-    import glob
-
     try:
         from . import reglages
         enr = reglages.lire("java_home")
@@ -236,36 +256,75 @@ def valider(chemin_pdf: str,
             "veraPDF est introuvable. Installez-le depuis verapdf.org, ou "
             "indiquez son emplacement dans les réglages (VERAPDF_PATH)."
         )
+    base = commande_verapdf(exe)
 
-    cmd = [exe, "-f", profil, "--format", "xml", chemin_pdf]
+    with open(chemin_pdf, "rb") as f:
+        donnees = f.read()
+    empreinte = hashlib.sha256(donnees).hexdigest()
+
+    # veraPDF reçoit une COPIE au nom neutre. Le nom du document, choisi par un
+    # tiers, n'atteint donc jamais une ligne de commande ; les caractères que
+    # Java ne sait pas recevoir en argument ne posent plus problème ; et le
+    # verdict porte exactement sur les octets dont on garde l'empreinte.
+    with tempfile.TemporaryDirectory(prefix="tagwright-") as dossier:
+        copie = os.path.join(dossier, "document.pdf")
+        with open(copie, "wb") as f:
+            f.write(donnees)
+        rap = _executer(base + ["-f", profil, "--format", "xml", copie],
+                        profil, timeout, exe, chemin_pdf)
+    rap.empreinte = empreinte
+    return rap
+
+
+def commande_verapdf(exe: str) -> list:
+    """
+    Début de la commande veraPDF, sous forme de liste d'arguments.
+
+    SÉCURITÉ : sous Windows, un .bat est toujours interprété par cmd.exe, même
+    sans shell=True. Des caractères comme « & » dans un argument y deviennent
+    des commandes. On ne lance donc jamais verapdf.bat : on appelle Java
+    directement, avec les options que ce script utiliserait.
+    """
+    if not exe.lower().endswith((".bat", ".cmd")):
+        return [exe]
+
+    base = os.path.dirname(os.path.abspath(exe))
+    bibliotheques = os.path.join(base, "bin")
+    if not glob.glob(os.path.join(bibliotheques, "*.jar")):
+        raise VeraPDFIndisponible(
+            f"Installation de veraPDF non reconnue : aucun fichier .jar dans "
+            f"{bibliotheques}. Réinstallez veraPDF depuis verapdf.org."
+        )
+    dossier_java = trouver_java()
+    if dossier_java is None:
+        raise VeraPDFIndisponible(
+            "Java est introuvable. veraPDF en a besoin pour fonctionner."
+        )
+    java = os.path.join(dossier_java, "java.exe" if os.name == "nt" else "java")
+    classes = os.pathsep.join(
+        [os.path.join(base, "etc"), os.path.join(bibliotheques, "*")])
+    return [
+        java, "-classpath", classes, "-Dfile.encoding=UTF8",
+        "-XX:+IgnoreUnrecognizedVMOptions", f"-Dapp.home={base}",
+        f"-Dbasedir={base}",
+        "--add-exports=java.base/sun.security.pkcs=ALL-UNNAMED",
+        "org.verapdf.apps.GreenfieldCliWrapper",
+    ]
+
+
+def _executer(cmd: list, profil: str, timeout: int, exe: str,
+              chemin_pdf: str) -> RapportVeraPDF:
+    """Lance veraPDF, sans interpréteur de commandes, et lit son rapport."""
     diag = [f"Exécutable : {exe}", f"PDF : {chemin_pdf}",
-            f"Commande : {' '.join(cmd)}"]
-
-    # Construire un environnement où Java est trouvable : le .bat de veraPDF
-    # fait « java -jar ... », mais le sous-processus n'hérite pas toujours du
-    # PATH contenant Java (surtout si Java est au PATH utilisateur). On
-    # injecte donc le dossier de Java dans le PATH du sous-processus.
-    env = _env_avec_java()
-    bin_java = trouver_java()
-    diag.append(f"Java détecté : {bin_java or 'NON TROUVÉ'}")
-
+            f"Arguments : {cmd}"]
+    # Sous Windows : pas de fenêtre de console, qui volerait le focus au
+    # lecteur d'écran. La constante n'existe pas ailleurs.
+    drapeaux = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        kwargs = dict(capture_output=True, text=True, timeout=timeout,
-                      encoding="utf-8", errors="replace", env=env)
-        # Sous Windows, un .bat se lance de façon fiable avec shell=True :
-        # cela laisse cmd.exe résoudre le script ET gérer correctement les
-        # chemins contenant espaces ou apostrophes (à condition de bien
-        # citer les arguments, ce que fait subprocess.list2cmdline).
-        est_bat = exe.lower().endswith((".bat", ".cmd"))
-        if est_bat and os.name == "nt":
-            import subprocess as sp
-            ligne = sp.list2cmdline(cmd)
-            diag.append(f"Mode : shell Windows (.bat)")
-            diag.append(f"Ligne shell : {ligne}")
-            proc = subprocess.run(ligne, shell=True, **kwargs)
-        else:
-            diag.append("Mode : exécution directe")
-            proc = subprocess.run(cmd, **kwargs)
+        proc = subprocess.run(
+            cmd, shell=False, capture_output=True, text=True, timeout=timeout,
+            encoding="utf-8", errors="replace", env=_env_avec_java(),
+            creationflags=drapeaux)
     except subprocess.TimeoutExpired:
         rap = RapportVeraPDF(profil=profil)
         rap.erreur = (f"veraPDF n'a pas répondu dans le délai imparti "
