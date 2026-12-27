@@ -69,7 +69,8 @@ d'écran c'est un mur de texte.
 Dans l'onglet Structure, le panneau de propriétés (à droite) est désormais
 **éditable**. Chaque élément y est nommé par le texte qu'il affiche. Pour l'élément sélectionné, vous pouvez :
 - modifier son **rôle** (liste déroulante : H1, P, Figure, Table…) ;
-- saisir son **texte alternatif** ;
+- saisir son **texte alternatif**, si c'est une image. Pour un titre, un
+  paragraphe ou tout autre élément, ce champ n'apparaît pas ;
 - le **marquer comme décoratif** (artefact) s'il ne porte pas d'information :
   il sort alors de l'arbre et son contenu est déclaré décoratif dans la page.
 
@@ -256,7 +257,8 @@ qui le précède. La première colonne donne la décision :
   reste signalée en erreur tant qu'elle n'a pas de texte alternatif ;
 - **Décoratif** : les lecteurs d'écran l'ignoreront.
 
-Espace change la décision. Seuls les filets, cadres, puces et fonds de texte
+Espace change la décision, et le lecteur d'écran annonce la nouvelle (Windows 10
+version 1709 ou plus récent). Seuls les filets, cadres, puces et fonds de texte
 sont proposés comme décoratifs ; une image ne l'est jamais d'office.
 
 ## Exporter un rapport d'audit

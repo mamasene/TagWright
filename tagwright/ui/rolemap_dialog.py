@@ -8,7 +8,7 @@ l'auditeur ; le dialogue propose une suggestion mais ne l'impose pas.
 
 import wx
 from ..core import rolemap
-from .a11y import set_accessible_name, announce
+from .a11y import indiquer, set_accessible_name
 
 
 class RoleMapDialog(wx.Dialog):
@@ -118,7 +118,7 @@ class RoleMapDialog(wx.Dialog):
                 "relancez la validation veraPDF pour confirmer.",
                 "Correspondances appliquées", wx.OK | wx.ICON_INFORMATION,
             )
-            announce("Correspondances de rôles appliquées.")
+            indiquer("Correspondances de rôles appliquées.")
         self.EndModal(wx.ID_OK)
 
     def a_modifie(self):

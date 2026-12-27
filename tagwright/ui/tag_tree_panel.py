@@ -10,7 +10,7 @@ marqués pour être repérables au son comme à l'œil.
 """
 
 import wx
-from .a11y import set_accessible_name, announce
+from .a11y import indiquer, set_accessible_name
 
 
 class TagTreePanel(wx.Panel):
@@ -115,7 +115,7 @@ class TagTreePanel(wx.Panel):
         self.tree.SetFocus()
         if self._racine_item and self._racine_item.IsOk():
             self.tree.SelectItem(self._racine_item)
-        announce("Arbre de balises")
+        indiquer("Arbre de balises")
 
     def selectionner_noeud(self, noeud_cible):
         """Sélectionne dans l'arbre le nœud correspondant (depuis l'audit)."""

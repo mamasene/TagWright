@@ -13,7 +13,7 @@ Tout est labellisé et utilisable au clavier pour NVDA.
 """
 
 import wx
-from .a11y import set_accessible_name, announce
+from .a11y import indiquer, set_accessible_name
 from ..core import edition
 
 
@@ -42,6 +42,7 @@ class PropertiesPanel(wx.Panel):
         lbl_role = wx.StaticText(self, label="&Rôle :")
         self.choix_role = wx.Choice(self, choices=edition.ROLES_AUTORISES)
         set_accessible_name(self.choix_role, "Rôle de l'élément")
+        self.choix_role.Bind(wx.EVT_CHOICE, self._sur_role_choisi)
         grille.Add(lbl_role, 0, wx.ALIGN_CENTER_VERTICAL)
         grille.Add(self.choix_role, 0, wx.EXPAND)
 
@@ -52,15 +53,15 @@ class PropertiesPanel(wx.Panel):
         grille.Add(lbl_texte, 0, wx.ALIGN_TOP)
         grille.Add(self.val_texte, 1, wx.EXPAND)
 
-        # Texte alternatif (éditable)
-        lbl_alt = wx.StaticText(self, label="Texte &alternatif :")
+        # Texte alternatif : proposé seulement pour les images.
+        self.lbl_alt = wx.StaticText(self, label="Texte &alternatif :")
         self.champ_alt = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_PROCESS_ENTER)
         set_accessible_name(
             self.champ_alt,
             "Texte alternatif de l'élément. Décrivez l'image en quelques mots."
         )
         self.champ_alt.Bind(wx.EVT_TEXT, self._signaler_modif)
-        grille.Add(lbl_alt, 0, wx.ALIGN_TOP)
+        grille.Add(self.lbl_alt, 0, wx.ALIGN_TOP)
         grille.Add(self.champ_alt, 1, wx.EXPAND)
 
         sizer.Add(grille, 0, wx.EXPAND | wx.ALL, 6)
@@ -133,13 +134,29 @@ class PropertiesPanel(wx.Panel):
         # décocher (sinon on ne pourrait plus annuler une validation).
         montrer_case = a_point_a_verifier or bool(est_valide)
         self.case_valide.Show(montrer_case)
-        self.Layout()
+        self._montrer_alt()
 
         for c in (self.choix_role, self.champ_alt,
                   self.btn_appliquer, self.btn_artefact):
             c.Enable(editable)
         self.case_valide.Enable(editable and montrer_case)
         self._charge_en_cours = False
+
+    def _attend_un_alt(self) -> bool:
+        """Vrai si l'élément est une image, ou va le devenir."""
+        return self._noeud is not None and edition.est_image(
+            self._noeud, self.choix_role.GetStringSelection() or None)
+
+    def _montrer_alt(self):
+        """Hors des images, le champ disparaît, aussi de la tabulation."""
+        montrer = self._attend_un_alt()
+        self.lbl_alt.Show(montrer)
+        self.champ_alt.Show(montrer)
+        self.Layout()
+
+    def _sur_role_choisi(self, event):
+        self._montrer_alt()
+        event.Skip()
 
     def _on_valide(self, event):
         if self._noeud is not None and self._on_validation:
@@ -155,12 +172,18 @@ class PropertiesPanel(wx.Panel):
         noeud = self._noeud
         role = self.choix_role.GetStringSelection()
         alt = self.champ_alt.GetValue()
+        etait_image = edition.est_image(noeud)
 
         def editer():
             if role and role != noeud.role:
                 edition.changer_role(noeud, role)
-            if alt.strip() != (noeud.alt or ""):
-                edition.definir_alt(noeud, alt)
+            if edition.est_image(noeud):
+                if alt.strip() != (noeud.alt or ""):
+                    edition.definir_alt(noeud, alt)
+            elif etait_image and noeud.alt:
+                # Ce n'est plus une image : sa description, devenue
+                # invisible, serait lue à la place du texte.
+                edition.definir_alt(noeud, "")
 
         try:
             if self._on_editer:
@@ -175,7 +198,7 @@ class PropertiesPanel(wx.Panel):
         if self._on_validation:
             self._on_validation(self._noeud, self.case_valide.GetValue(),
                                 rafraichir=False)
-        announce(f"Modifications appliquées à l'élément {self._noeud.role}")
+        indiquer(f"Modifications appliquées à l'élément {self._noeud.role}")
         if self._on_applique:
             self._on_applique(self._noeud)
 
@@ -200,5 +223,7 @@ class PropertiesPanel(wx.Panel):
 
     def focus_alt(self):
         """Place le focus sur le champ texte alternatif (pour l'édition rapide)."""
-        if self.champ_alt.IsEnabled():
-            self.champ_alt.SetFocus()
+        if not (self._attend_un_alt() and self.champ_alt.IsEnabled()):
+            return False
+        self.champ_alt.SetFocus()
+        return True

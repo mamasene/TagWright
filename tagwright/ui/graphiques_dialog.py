@@ -95,7 +95,8 @@ class GraphiquesDialog(wx.Dialog):
             self._decisions[i] = decision
             self.liste.SetItem(i, 0, decision)
         if lignes:
-            announce(f"{decision} : {len(lignes)} élément(s)")
+            announce(decision if len(lignes) == 1
+                     else f"{decision} : {len(lignes)} éléments")
 
     def decisions(self) -> dict:
         """{rang dans graphiques_non_qualifies() : "figure" ou "artefact"}"""

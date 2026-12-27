@@ -11,23 +11,31 @@ on le fait ICI, à un seul endroit, plutôt que dispersé dans tout le code.
 
 import wx
 
+from .notification import notifier
+
 
 def announce(message: str) -> None:
     """
-    Annonce un message au lecteur d'écran (NVDA, Narrateur, JAWS...).
+    Fait dire un message au lecteur d'écran, et l'écrit dans la barre d'état.
 
-    Utilise wx.Accessible via une notification temporaire. La méthode la plus
-    fiable et portable est de passer par un contrôle qui a le focus, mais pour
-    une annonce simple "live region", on s'appuie sur le support natif.
+    Un changement de la barre d'état n'est pas lu tout seul. On envoie donc une
+    notification UI Automation (Windows 10 version 1709 ou plus récent), que
+    NVDA et le Narrateur lisent sans déplacer le focus.
 
-    En pratique sous Windows, mettre à jour la barre d'état ou déplacer le focus
-    déclenche déjà une annonce. Cette fonction est le point central pour faire
-    évoluer cette stratégie sans toucher au reste du code.
+    À réserver à ce que le lecteur d'écran ne dit pas déjà : pour un simple
+    déplacement du focus, utiliser indiquer().
     """
-    # Sous Windows, wx ne fournit pas d'API "live region" directe et portable.
-    # La stratégie retenue en Phase 0 : journaliser + s'appuyer sur le focus.
-    # On garde la fonction pour que les phases suivantes aient un point d'entrée.
-    wx.LogStatus(message)
+    indiquer(message)
+    fenetre = wx.GetActiveWindow()
+    if fenetre is None and wx.GetApp() is not None:
+        fenetre = wx.GetApp().GetTopWindow()
+    if fenetre is not None:
+        notifier(fenetre.GetHandle(), message)
+
+
+def indiquer(message: str) -> None:
+    """Écrit un message dans la barre d'état, sans le faire dire."""
+    wx.LogStatus(message.replace("%", "%%"))
 
 
 def set_accessible_name(window: wx.Window, name: str) -> None:

@@ -17,7 +17,7 @@ from .properties_panel import PropertiesPanel
 from .metadata_panel import MetadataPanel
 from .audit_panel import AuditPanel
 from .verapdf_panel import VeraPDFPanel
-from .a11y import announce
+from .a11y import announce, indiquer
 from .attente import executer_avec_attente
 
 ID_FOCUS_META = wx.NewIdRef()
@@ -267,7 +267,7 @@ class MainFrame(wx.Frame):
             f"Ouvert : {self.doc.nom_fichier} — "
             f"{self.doc.nombre_pages} page(s) — {nb} problème(s) à traiter"
         )
-        announce(f"PDF ouvert. {nb} problème à traiter.")
+        announce(f"PDF ouvert. {_a_traiter(nb)}.")
 
     def _analyser_et_charger(self):
         """Lit la structure du PDF ouvert et remplit arbre + audit."""
@@ -344,7 +344,7 @@ class MainFrame(wx.Frame):
             "relire au lecteur d'écran ou le transmettre tel quel.",
             "Rapport exporté", wx.OK | wx.ICON_INFORMATION,
         )
-        announce("Rapport d'audit exporté.")
+        indiquer("Rapport d'audit exporté.")
 
     def _sur_detecter_tableaux(self, event):
         """Repère les tableaux visuels qui ne sont pas balisés."""
@@ -396,7 +396,7 @@ class MainFrame(wx.Frame):
 
         total = sum(len(g) for g in resultats.values())
         from .detection_tableaux_dialog import DetectionTableauxDialog
-        announce(f"{total} grille détectée.")
+        indiquer(f"{total} grille détectée.")
         dlg = DetectionTableauxDialog(self, self.doc.chemin, resultats)
         dlg.ShowModal()
         dlg.Destroy()
@@ -707,7 +707,7 @@ class MainFrame(wx.Frame):
             "Relisez la structure et corrigez si besoin, puis enregistrez.",
             "Titres détectés", wx.OK | wx.ICON_INFORMATION,
         )
-        announce(f"{r['modifies']} titres détectés et appliqués.")
+        indiquer(f"{r['modifies']} titres détectés et appliqués.")
 
     def _executer_marquage_contenu(self, langue):
         """Balise le texte sous contrôle, puis fait décider des images."""
@@ -826,9 +826,9 @@ class MainFrame(wx.Frame):
         self.props_panel.afficher(noeud, est_valide=valide)
         nb = len(self._rapport.a_traiter) if self._rapport else 0
         if valide:
-            announce(f"Point validé. {nb} problème à traiter.")
+            announce(f"Point validé. {_a_traiter(nb)}.")
         else:
-            announce(f"Validation retirée. {nb} problème à traiter.")
+            announce(f"Validation retirée. {_a_traiter(nb)}.")
 
     def _sur_edition_appliquee(self, noeud):
         """
@@ -858,7 +858,7 @@ class MainFrame(wx.Frame):
 
         nb = len(self._rapport.a_traiter) if self._rapport else 0
         self.SetStatusText(f"Modifié. {nb} problème(s) à traiter.")
-        announce(f"Appliqué. {nb} problème à traiter.")
+        announce(f"Appliqué. {_a_traiter(nb)}.")
 
     def _sur_figure_suivante(self, event):
         if not self.doc.est_ouvert:
@@ -867,7 +867,7 @@ class MainFrame(wx.Frame):
         self.notebook.SetSelection(1)
         trouve = self.tree_panel.aller_figure_suivante_sans_alt()
         if trouve:
-            announce("Figure sans texte alternatif. "
+            indiquer("Figure sans texte alternatif. "
                      "Appuyez sur Ctrl+E pour saisir le texte.")
         else:
             announce("Aucune figure sans texte alternatif. Tout est décrit.")
@@ -875,7 +875,9 @@ class MainFrame(wx.Frame):
 
     def _sur_focus_alt(self, event):
         self.notebook.SetSelection(1)
-        self.props_panel.focus_alt()
+        if not self.props_panel.focus_alt():
+            announce("Le texte alternatif ne concerne que les images. "
+                     "Ctrl+G va à la prochaine image à décrire.")
 
     def _sur_enregistrer_sous(self, event):
         if not self.doc.est_ouvert:
@@ -951,7 +953,7 @@ class MainFrame(wx.Frame):
         self.notebook.SetSelection(0)
         if self.doc.est_ouvert:
             self.metadata_panel.focus_premier()
-            announce("Métadonnées du document")
+            indiquer("Métadonnées du document")
         else:
             announce("Aucun PDF ouvert. Ouvrez-en un avec Ctrl+O.")
 
@@ -966,7 +968,7 @@ class MainFrame(wx.Frame):
     def _sur_focus_verapdf(self, event):
         self.notebook.SetSelection(3)
         self.verapdf_panel.focus_bouton()
-        announce("Validation PDF/UA avec veraPDF")
+        indiquer("Validation PDF/UA avec veraPDF")
 
     def _sur_apropos(self, event):
         wx.MessageBox(
@@ -1033,6 +1035,10 @@ class MainFrame(wx.Frame):
     def _dire_aucun_doc(self):
         wx.MessageBox("Aucun PDF n'est ouvert.", "Information",
                       wx.OK | wx.ICON_INFORMATION)
+
+
+def _a_traiter(nb) -> str:
+    return f"{nb} problème{'s' if nb > 1 else ''} à traiter"
 
 
 class _RapportVide:

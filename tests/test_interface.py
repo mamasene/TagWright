@@ -118,3 +118,66 @@ def test_verdict_perime_puis_oublie(fenetre, tmp_path):
     panneau.reinitialiser()
     assert panneau._dernier_rapport is None
     assert panneau.verdict.GetLabel() == ""
+
+
+def test_texte_alternatif_reserve_aux_images(fenetre, tmp_path):
+    from tagwright.core import balisage
+    _ouvrir(fenetre, tmp_path / "a.pdf", TEXTE)
+    balisage.creer_socle(fenetre.doc._pdf, "fr-FR")
+    balisage.baliser_avec_titres(fenetre.doc._pdf)
+    balisage.qualifier_graphiques(
+        fenetre.doc._pdf, {0: "figure", 1: "artefact"})
+    fenetre.doc._textes = None
+    fenetre._analyser_et_charger()
+    panneau = fenetre.props_panel
+    visible = {}
+    for noeud in fenetre._rapport.racine.enfants[0].enfants:
+        panneau.afficher(noeud)
+        visible[noeud.role] = panneau.champ_alt.IsShown()
+        assert panneau.focus_alt() is visible[noeud.role]
+    assert visible == {"H1": False, "P": False, "Figure": True}
+
+    # Le champ suit le rôle choisi ; quitter Figure retire la description.
+    figure = noeud
+    panneau.champ_alt.SetValue("Un carré")
+    panneau._on_appliquer(None)
+    assert figure.alt == "Un carré"
+    panneau.choix_role.SetStringSelection("P")
+    panneau._montrer_alt()
+    assert panneau.champ_alt.IsShown() is False
+    panneau._on_appliquer(None)
+    assert (figure.role, figure.alt) == ("P", None)
+
+
+def test_role_personnalise_relie_a_figure():
+    from tagwright.core import edition
+    from tagwright.core.structure import NoeudStructure
+    with pikepdf.new() as pdf:
+        pdf.Root.StructTreeRoot = pikepdf.Dictionary(
+            RoleMap=pikepdf.Dictionary(Illustration=pikepdf.Name.Figure))
+        assert edition.est_image(NoeudStructure("Illustration", _pdf=pdf))
+        assert not edition.est_image(NoeudStructure("Titre", _pdf=pdf))
+
+
+def test_espace_change_et_annonce_la_decision(fenetre, monkeypatch):
+    from tagwright.core.balisage import Graphique
+    from tagwright.ui import graphiques_dialog
+    dits = []
+    monkeypatch.setattr(graphiques_dialog, "announce", dits.append)
+    with graphiques_dialog.GraphiquesDialog(
+            fenetre, [Graphique(0, "image", [], None, "Image")]) as dlg:
+        touche = wx.KeyEvent(wx.wxEVT_KEY_DOWN)
+        touche.SetKeyCode(wx.WXK_SPACE)
+        dlg._sur_touche(touche)
+        dlg._sur_touche(touche)
+        dlg._sur_touche(touche)
+        assert dits == ["Décoratif", "Figure à décrire", "Décoratif"]
+        assert dlg.liste.GetItemText(0) == "Décoratif"
+        assert dlg.decisions() == {0: "artefact"}
+
+
+def test_notification_envoyee_au_lecteur_d_ecran(fenetre):
+    import sys
+    from tagwright.ui.notification import notifier
+    attendu = sys.platform == "win32"
+    assert notifier(fenetre.GetHandle(), "Décoratif, 100 %") is attendu

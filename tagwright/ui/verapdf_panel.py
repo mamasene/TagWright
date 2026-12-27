@@ -9,7 +9,7 @@ conformité selon la référence officielle.
 """
 
 import wx
-from .a11y import set_accessible_name, announce
+from .a11y import announce, indiquer, set_accessible_name
 from ..core import verapdf
 
 
@@ -250,7 +250,7 @@ class VeraPDFPanel(wx.Panel):
         )
         self.liste.DeleteAllItems()
         self._maj_etat_detection()
-        announce("veraPDF n'est pas installé sur cet ordinateur.")
+        indiquer("veraPDF n'est pas installé sur cet ordinateur.")
         # Boîte de dialogue explicite : impossible à manquer, bien annoncée.
         wx.MessageBox(
             "TagWright n'a pas trouvé veraPDF sur cet ordinateur.\n\n"
@@ -314,7 +314,7 @@ class VeraPDFPanel(wx.Panel):
                 "validation pour confirmer.",
                 "Marqueur ajouté", wx.OK | wx.ICON_INFORMATION,
             )
-            announce("Marqueur PDF/UA ajouté. Enregistrez puis revalidez.")
+            indiquer("Marqueur PDF/UA ajouté. Enregistrez puis revalidez.")
         except Exception as e:
             wx.MessageBox(
                 f"Impossible d'ajouter le marqueur : {e}",
@@ -355,7 +355,7 @@ class VeraPDFPanel(wx.Panel):
         else:
             self.liste_loc.Append("Aucune localisation détaillée fournie.")
 
-        announce(f"Règle {regle.clause} sélectionnée, "
+        indiquer(f"Règle {regle.clause} sélectionnée, "
                  f"{regle.nb_echecs} occurrence.")
 
     def _resumer(self, contexte):
@@ -446,7 +446,7 @@ class VeraPDFPanel(wx.Panel):
                 "Élément introuvable", wx.OK | wx.ICON_INFORMATION,
             )
             return
-        announce(f"Aller à l'élément {noeud.role}")
+        indiquer(f"Aller à l'élément {noeud.role}")
         self._on_aller_au_noeud(noeud)
 
     def _afficher_rapport(self, rap, chemin=None):

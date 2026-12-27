@@ -8,7 +8,7 @@ ne peut pas corriger ce qu'on ne voit pas.
 """
 
 import wx
-from .a11y import set_accessible_name, announce
+from .a11y import indiquer, set_accessible_name
 
 
 class DetectionTableauxDialog(wx.Dialog):
@@ -111,5 +111,5 @@ class DetectionTableauxDialog(wx.Dialog):
                 lignes.append(f"   Colonne {j} : {cellule or '(vide)'}")
             lignes.append("")
         self.apercu.SetValue("\n".join(lignes))
-        announce(f"Grille page {page + 1}, {grille['lignes']} lignes, "
+        indiquer(f"Grille page {page + 1}, {grille['lignes']} lignes, "
                  f"{grille['colonnes']} colonnes.")

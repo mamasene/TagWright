@@ -9,7 +9,7 @@ automatique quand le tableau est régulier.
 
 import wx
 from ..core import tableaux
-from .a11y import set_accessible_name, announce
+from .a11y import announce, indiquer, set_accessible_name
 
 
 class TableauDialog(wx.Dialog):
@@ -159,11 +159,11 @@ class TableauDialog(wx.Dialog):
         # Annonce parlante : ce que contient la cellule et ce qui lui manque.
         texte = tableaux.texte_cellule(cellule, self._textes_page)
         if role == "TH" and not scope:
-            announce(f"{texte or 'cellule'} : en-tête sans portée, à définir.")
+            indiquer(f"{texte or 'cellule'} : en-tête sans portée, à définir.")
         elif role == "TH":
-            announce(f"{texte or 'cellule'} : en-tête, portée {scope}.")
+            indiquer(f"{texte or 'cellule'} : en-tête, portée {scope}.")
         else:
-            announce(f"{texte or 'cellule'} : donnée.")
+            indiquer(f"{texte or 'cellule'} : donnée.")
 
     def _on_appliquer_cellule(self, event):
         idx = self.liste.GetFirstSelected()
@@ -217,7 +217,7 @@ class TableauDialog(wx.Dialog):
                 "contenu du tableau a du sens : cela reste votre appréciation.",
                 "Tableau cohérent", wx.OK | wx.ICON_INFORMATION,
             )
-            announce("Aucune incohérence détectée.")
+            indiquer("Aucune incohérence détectée.")
             return
 
         erreurs = [a for a in anomalies if a["niveau"] == "erreur"]
@@ -256,7 +256,7 @@ class TableauDialog(wx.Dialog):
               wx.ALL | wx.ALIGN_RIGHT, 8)
         dlg.SetSizer(s)
         zone.SetFocus()
-        announce(f"{len(erreurs)} erreur, {len(avis)} point à vérifier.")
+        indiquer(f"{len(erreurs)} erreur, {len(avis)} point à vérifier.")
         dlg.ShowModal()
         dlg.Destroy()
 

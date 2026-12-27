@@ -11,7 +11,7 @@ renvoie au nœud dans l'arbre.
 """
 
 import wx
-from .a11y import set_accessible_name, announce
+from .a11y import indiquer, set_accessible_name
 from ..core.structure import ERREUR, A_VERIFIER
 
 
@@ -100,11 +100,11 @@ class AuditPanel(wx.Panel):
             if self._on_aller_au_noeud and noeud is not None:
                 self._on_aller_au_noeud(noeud)
             else:
-                announce(f"{p.critere} : {p.description}")
+                indiquer(f"{p.critere} : {p.description}")
 
     def focus_liste(self):
         self.liste.SetFocus()
         if self.liste.GetItemCount() > 0:
             self.liste.Focus(0)
             self.liste.Select(0)
-        announce("Liste des constats d'accessibilité")
+        indiquer("Liste des constats d'accessibilité")

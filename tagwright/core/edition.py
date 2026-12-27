@@ -16,6 +16,7 @@ Aucune dépendance à l'interface.
 from pikepdf import Name, String
 
 from .balisage import BalisageError, rendre_decoratif
+from .rolemap import lire_role_map
 from .structure import NoeudStructure
 
 
@@ -32,6 +33,21 @@ ROLES_AUTORISES = [
 
 class EditionError(Exception):
     pass
+
+
+def est_image(noeud: NoeudStructure, role: str | None = None) -> bool:
+    """
+    Vrai si l'élément est une image, donc s'il attend un texte alternatif. Un
+    rôle personnalisé relié à Figure compte. role : rôle envisagé, s'il diffère
+    du rôle actuel.
+    """
+    role = role or noeud.role
+    role_map = lire_role_map(noeud._pdf) if noeud._pdf is not None else {}  # type: ignore[arg-type]
+    vus: set = set()
+    while role != "Figure" and role in role_map and role not in vus:
+        vus.add(role)
+        role = role_map[role]
+    return role == "Figure"
 
 
 def definir_alt(noeud: NoeudStructure, texte: str) -> None:
