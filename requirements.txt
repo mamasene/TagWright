@@ -1,17 +1,5 @@
-# TagWright — dépendances
-# Vérifiées disponibles en wheel pour Python 3.14 / Windows 64 bits.
-
-# Interface — contrôles Windows natifs (accessibilité NVDA native)
-wxPython==4.2.5
-
-# Phase 1+ : manipulation PDF et métadonnées (licence MPL-2.0, permissive)
-pikepdf>=9
-
-# --- Pas encore utilisées (phases suivantes), laissées commentées : ---
-# pypdfium2>=5     # Phase 3+ : rendu visuel des pages (Apache-2.0 / BSD)
-# ocrmypdf>=16     # Phase 5 : OCR des PDF scannés (outil externe)
-
-# Note : la validation PDF/UA utilise veraPDF (outil externe, non un paquet
-# Python). Installez-le séparément depuis https://verapdf.org (nécessite Java).
-# TagWright l'appelle en ligne de commande ; aucune dépendance Python requise.
-pdfminer.six>=20221105
+# Les dépendances sont déclarées dans pyproject.toml.
+# Ce fichier permet de garder : pip install -r requirements.txt
+#
+# veraPDF n'est pas un paquet Python : voir https://verapdf.org (Java requis).
+-e .

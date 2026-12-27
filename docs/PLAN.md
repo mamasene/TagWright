@@ -17,16 +17,17 @@ Hors périmètre avant la version 1.0 : éditeur graphique de PDF, service en li
 
 ## Étape 0. Mettre le projet en sécurité (version 0.1)
 
-- [ ] Créer le dépôt Git avec un `.gitignore` (`.venv`, `__pycache__`, PDF privés).
-- [ ] Choisir la licence. Recommandation : Apache-2.0, permissive et avec clause de brevets.
-- [ ] Désactiver le balisage automatique et le marquage d'artefacts dans l'interface, avec une explication (C1, C2, C4).
-- [ ] Supprimer `shell=True` et tester des noms contenant `&`, `%`, `^`, apostrophe et accents (C3).
-- [ ] Lier chaque verdict veraPDF à l'empreinte SHA-256 du fichier. L'effacer à l'ouverture d'un autre document et le déclarer périmé après modification (C6).
-- [ ] Fiabiliser l'ouverture et l'enregistrement : ouvrir avant de fermer, écrire dans un fichier temporaire, le relire, garder une copie `.bak` (M10, M11).
-- [ ] Demander la langue au lieu de supposer le français ; conserver la liste des auteurs (M8, M9).
-- [ ] Créer `pyproject.toml`, ajouter les dépendances de test, réparer les 6 tests en échec.
-- [ ] Mettre en place l'intégration continue sous Windows et Linux : tests, `ruff`, contrôle des types.
-- [ ] Corriger les affirmations inexactes du README.
+- [x] Créer le dépôt Git avec un `.gitignore` (`.venv`, `__pycache__`, PDF privés).
+- [x] Choisir la licence. Recommandation : Apache-2.0, permissive et avec clause de brevets.
+- [x] Désactiver le balisage automatique et le marquage d'artefacts dans l'interface, avec une explication (C1, C2, C4).
+- [x] Supprimer `shell=True` et tester des noms contenant `&`, `%`, `^`, apostrophe et accents (C3).
+- [x] Lier chaque verdict veraPDF à l'empreinte SHA-256 du fichier. L'effacer à l'ouverture d'un autre document et le déclarer périmé après modification (C6).
+- [x] Fiabiliser l'ouverture et l'enregistrement : ouvrir avant de fermer, écrire dans un fichier temporaire, le relire, garder une copie `.bak` (M10, M11).
+- [x] Conserver la liste des auteurs (M9).
+- [ ] Demander la langue au lieu de supposer le français (M8). Sans effet tant que la création du socle est suspendue ; à faire avec le nouveau moteur, avant sa réactivation.
+- [x] Créer `pyproject.toml`, ajouter les dépendances de test, réparer les 6 tests en échec.
+- [ ] Intégration continue sous Windows et Linux : tests, `ruff`, contrôle des types. Configuration écrite ; reste à la voir passer après publication sur GitHub.
+- [x] Corriger les affirmations inexactes du README.
 
 **Sortie :** tous les tests passent en intégration continue ; C3 et C6 sont corrigés avec un test chacun ; aucune fonction dangereuse n'est accessible.
 
@@ -84,7 +85,8 @@ C'est l'étape décisive.
 **Accessibilité de TagWright lui-même**
 
 - [ ] Envoyer de vraies annonces au lecteur d'écran (notification UI Automation, ou client NVDA en option).
-- [ ] Corriger Ctrl+Shift+S et les lettres d'accès en double.
+- [x] Corriger Ctrl+Shift+S.
+- [ ] Corriger les lettres d'accès en double.
 - [ ] Exécuter veraPDF et les analyses en arrière-plan, avec progression et annulation.
 - [ ] Tester chaque version avec NVDA, JAWS et Narrateur, sur une grille écrite. Vérifier aussi zoom, contraste élevé et taille de police.
 

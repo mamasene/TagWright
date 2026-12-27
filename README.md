@@ -2,7 +2,20 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : Phase 4 — édition de la structure (rebalisage).**
+**Version actuelle : 0.1.0, en développement.** Gardez toujours une copie de vos
+documents.
+
+> **Fonctions suspendues.** Le balisage automatique du contenu et le marquage
+> automatique des artefacts sont désactivés : ils pouvaient déplacer ou altérer
+> du texte et déclarer décoratives des images informatives. Ils reviendront
+> avec un nouveau moteur. Voir [l'audit](docs/AUDIT.md) et
+> [le plan d'action](docs/PLAN.md).
+
+**Ce que l'audit couvre.** L'onglet Audit ne contrôle que quelques points :
+présence du balisage, langue, titre du document, textes alternatifs manquants,
+hiérarchie des titres, présence d'en-têtes de tableau et présence de liens.
+« Aucun problème détecté » ne veut donc **pas** dire que le document est
+accessible. Complétez par veraPDF et par une vérification humaine.
 
 ---
 
@@ -30,8 +43,8 @@ et l'option « afficher le titre plutôt que le nom de fichier ».
 
 ### Référentiel et catégories de constats
 
-TagWright analyse selon **WCAG 2.2 niveau AA**, appuyé sur **PDF/UA
-(ISO 14289)** et le **Protocole Matterhorn** pour les règles propres au PDF.
+TagWright s'appuie sur **WCAG 2.2 niveau AA**, **PDF/UA (ISO 14289)** et le
+**Protocole Matterhorn**, dont il ne contrôle encore qu'une petite partie.
 C'est la cible actuelle : WCAG 2.2 est la recommandation W3C en vigueur
 (et norme ISO/IEC 40500:2025). WCAG 3.0 n'est encore qu'un brouillon de
 travail ; viser 2.2 AA prépare directement la future 3.0.
@@ -98,9 +111,12 @@ ce fichier compagnon comme trace de votre audit.
 **Sécurité** : toutes les modifications se font EN MÉMOIRE. Le fichier
 d'origine n'est jamais touché tant que vous n'enregistrez pas. Utilisez
 « Enregistrer sous » (Ctrl+Maj+S) pour produire un nouveau fichier corrigé
-et garder l'original intact. L'édition de la
-structure (corriger les rôles, ajouter les textes alternatifs) — le
-rebalisage proprement dit — arrivera en Phase 4.
+et garder l'original intact. Si vous remplacez un fichier existant, sa version
+d'avant la session est conservée à côté, avec l'extension `.bak`. Un nouveau
+remplacement lors d'une session suivante met ce `.bak` à jour.
+
+**Auteurs** : séparez plusieurs auteurs par des points-virgules
+(« Diop, Awa; Jean Martin »).
 
 ---
 
@@ -112,7 +128,8 @@ Dans un terminal ouvert dans le dossier `TagWright` :
     .venv\Scripts\activate
     pip install -r requirements.txt
 
-(wxPython + pikepdf, paquets pré-compilés pour Python 3.14 / Windows 64 bits.)
+Python 3.11 ou plus récent est requis. Sous Linux, wxPython s'installe par la
+distribution ; l'interface n'y a pas encore été testée.
 
 ## Lancer
 
@@ -141,7 +158,8 @@ fonctionne normalement ; seul cet onglet affiche un message d'aide.
 
 **Important** : veraPDF lit un fichier sur le disque. Enregistrez vos
 modifications (Ctrl+Maj+S) avant de valider, sinon le verdict portera sur
-l'ancienne version. Comme veraPDF fait les vérifications « machine » du
+l'ancienne version. Un verdict devient « périmé » dès que le document change, et
+un verdict périmé n'est jamais repris dans le rapport d'audit. Comme veraPDF fait les vérifications « machine » du
 Protocole Matterhorn, il ne juge pas la PERTINENCE de vos textes alternatifs
 (ça reste votre travail d'auditeur) — il vérifie qu'ils existent et que la
 structure est techniquement conforme.
@@ -189,7 +207,12 @@ vous qui décidez du type standard le plus approprié au contenu réel de
 l'élément. Après application, enregistrez puis relancez la validation veraPDF
 pour confirmer.
 
-## Créer le balisage d'un PDF non balisé (étape 1 : le socle)
+## Créer le balisage d'un PDF non balisé
+
+**Suspendu dans cette version**, à une exception près : sur un document déjà
+balisé mais sans titre, TagWright propose toujours de détecter les titres. Cette
+opération ne change que les rôles, pas le contenu des pages. La suite décrit le
+fonctionnement prévu.
 
 Menu Outils → « Créer le balisage (PDF non balisé) ». Sur un document qui n'a
 aucune structure, TagWright pose le socle d'un PDF balisé :
@@ -217,15 +240,15 @@ navigable au lecteur d'écran.
 Le découpage se fait au niveau de la **ligne de texte**, et non du changement
 de police : couper à chaque changement de police fragmenterait les mots (un
 terme en gras au milieu d'une phrase, par exemple) et dégraderait la lecture.
-Le texte extrait du document reste rigoureusement identique après balisage.
+Le nouveau moteur devra laisser le texte et sa position identiques.
 
 Cette détection est une **aide, pas une vérité**. Un document peut employer
 une grande police pour autre chose qu'un titre. Relisez la structure et
 corrigez les rôles dans l'onglet Structure : c'est là que votre jugement
 d'auditeur intervient, et aucun outil ne peut le remplacer.
 
-Le texte visible du document n'est jamais modifié par cette opération : seule
-la structure est ajoutée.
+Le texte visible ne doit jamais être modifié par cette opération. Le moteur
+actuel ne le garantit pas : c'est la raison de sa suspension.
 
 Le menu s'adapte à l'état du document :
 - **aucune structure** → création du socle, puis proposition de baliser le
@@ -249,6 +272,9 @@ créerait des identifiants en double et casserait la cohérence du document.
 
 ## Marquer les éléments décoratifs (artefacts)
 
+**Suspendu dans cette version** : le moteur actuel ne distingue pas une image
+informative d'un simple décor. La suite décrit le fonctionnement prévu.
+
 Menu Outils → « Marquer les éléments décoratifs (artefacts) ».
 
 La norme PDF/UA (clause 7.1) exige que **tout** le contenu d'une page soit
@@ -258,13 +284,7 @@ sans qualification. Après le balisage du texte, il reste généralement des
 n'apportent aucune information : ils doivent être marqués comme artefacts
 pour que les lecteurs d'écran les ignorent explicitement.
 
-TagWright repère ces éléments et les entoure d'un marqueur d'artefact. Le
-rendu visuel du document n'est pas modifié, et le texte reste intact.
-
-**Prudence assumée** : TagWright ne marque que les éléments qu'il peut isoler
-sans risque pour l'état graphique du document. Sur des mises en page
-complexes, quelques éléments peuvent rester non marqués — mieux vaut un
-document légèrement incomplet qu'un document au rendu cassé.
+TagWright repérera ces éléments et vous les soumettra avant de les marquer.
 
 ## Exporter un rapport d'audit
 
@@ -359,7 +379,7 @@ positions réelles du texte.
 - **Ctrl+R** : (ré)analyser l'accessibilité
 - **Ctrl+G** : aller à la figure suivante sans texte alternatif
 - **Ctrl+E** : éditer le texte alternatif de l'élément sélectionné
-- **Ctrl+S** : écraser le fichier d'origine (confirmation)
+- **Ctrl+S** : remplacer le fichier d'origine (confirmation, copie `.bak`)
 - **Ctrl+Maj+S** : enregistrer sous un nouveau fichier
 - **F5** : onglet Métadonnées
 - **F6** : onglet Structure (arbre)
@@ -397,36 +417,32 @@ concorder.
 ## Structure du projet
 
     TagWright/
-    ├── main.py
-    ├── requirements.txt
-    ├── README.md
+    ├── main.py               Lanceur
+    ├── pyproject.toml        Dépendances et réglages des outils
+    ├── docs/                 Audit et plan d'action
+    ├── script/               Installation de veraPDF
     ├── tests/
-    │   ├── test_metadonnees.py   Moteur métadonnées (Phase 1)
-    │   └── test_structure.py     Moteur structure + détection (Phase 3)
     └── tagwright/
-        ├── core/
-        │   ├── document.py       Ouverture / sauvegarde
-        │   ├── metadata.py       Métadonnées
-        │   └── structure.py      Lecture de l'arbre + détection de problèmes
-        └── ui/
-            ├── app.py
-            ├── main_frame.py     Fenêtre, menus, onglets
-            ├── metadata_panel.py Onglet Métadonnées
-            ├── tag_tree_panel.py Onglet Structure : arbre réel
-            ├── properties_panel.py  Propriétés (lecture seule)
-            ├── audit_panel.py    Onglet Audit
-            └── a11y.py           Helpers d'accessibilité
+        ├── core/             Moteur, sans aucune dépendance à l'interface
+        └── ui/               Interface wxPython
 
 ---
 
-## Tests
+## Développer et tester
 
-    python tests/test_metadonnees.py
-    python tests/test_structure.py
+    pip install -e ".[dev]"
+    python -m pytest
+    python -m ruff check .
+    python -m mypy
+
+Deux tests de `tests/test_position_texte.py` sont en « échec attendu » (xfail) :
+ils décrivent ce que le nouveau moteur de balisage devra réussir.
+
+N'ajoutez jamais de document privé ou de client au dépôt.
 
 ---
 
 ## Licence
 
-À définir — MIT ou Apache-2.0. Pile entièrement permissive
-(wxPython, pikepdf, et plus tard pypdfium2).
+[Apache 2.0](LICENSE). veraPDF est un logiciel séparé, sous GPLv3+ ou MPLv2+,
+que TagWright appelle sans l'inclure.
