@@ -10,6 +10,7 @@ import pypdfium2
 import wx
 
 from ..core.garde_fou import PDFIUM
+from . import theme
 
 
 class ApercuPanel(wx.Panel):
@@ -56,7 +57,10 @@ class ApercuPanel(wx.Panel):
 
     def _dessiner(self, _event):
         dc = wx.AutoBufferedPaintDC(self)
-        dc.SetBackground(wx.Brush(self.GetBackgroundColour()))
+        # Fond de marge : la page, blanche, s'en détache.
+        dc.SetBackground(wx.Brush(
+            wx.Colour(theme.MARGE) if theme.palette_active()
+            else self.GetBackgroundColour()))
         dc.Clear()
         if not self._chemin or self._page is None:
             return
@@ -66,16 +70,17 @@ class ApercuPanel(wx.Panel):
         if not PDFIUM.acquire(blocking=False):
             return
         try:
-            _, echelle, bitmap = self._bitmap(zone.width - 8, zone.height - 8)
+            _, echelle, bitmap = self._bitmap(zone.width - 24, zone.height - 24)
         except (pypdfium2.PdfiumError, OSError, ValueError):
             dc.DrawText("Aperçu impossible", 8, 8)
             return
         finally:
             PDFIUM.release()
-        dc.DrawBitmap(bitmap, 4, 4)
+        gauche, haut = (zone.width - bitmap.Width) // 2, 12
+        dc.DrawBitmap(bitmap, gauche, haut)
         if self._boite:
             x0, y0, x1, y1 = (v * echelle for v in self._boite)
-            dc.SetPen(wx.Pen(wx.Colour(200, 0, 0), 3))
+            dc.SetPen(wx.Pen(wx.Colour(theme.ROUGE), 3))
             dc.SetBrush(wx.TRANSPARENT_BRUSH)
-            dc.DrawRectangle(int(x0) + 1, int(bitmap.Height - y1) + 1,
-                             int(x1 - x0) + 7, int(y1 - y0) + 7)
+            x, y = gauche + int(x0) - 3, haut + int(bitmap.Height - y1) - 3
+            dc.DrawRectangle(x, y, int(x1 - x0) + 7, int(y1 - y0) + 7)

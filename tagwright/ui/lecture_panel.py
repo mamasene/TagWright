@@ -1,5 +1,5 @@
 """
-Onglet « Ordre de lecture » : le document en texte continu, tel que l'arbre le
+Vue « Lecture » : le document en texte continu, tel que l'arbre le
 donne à un lecteur d'écran. Entrée va à l'élément de la ligne.
 """
 
@@ -15,9 +15,8 @@ class LecturePanel(wx.Panel):
         self._on_aller = on_aller_au_noeud
         self._noeuds = []
         s = wx.BoxSizer(wx.VERTICAL)
-        s.Add(wx.StaticText(self, label=(
-            "Ce que dit un lecteur d'écran, dans l'ordre. "
-            "Entrée va à l'élément dans l'arbre.")), 0, wx.ALL, 8)
+        s.Add(wx.StaticText(self, label="Texte dans l'ordre de lecture :"), 0,
+              wx.LEFT | wx.TOP, 8)
         self.texte = wx.TextCtrl(self, style=(
             wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP | wx.TE_RICH2))
         set_accessible_name(self.texte, "Ordre de lecture")

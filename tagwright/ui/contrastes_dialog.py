@@ -9,6 +9,7 @@ import wx
 
 from ..core import contraste
 from ..core.emplacement import nommer_couleur
+from . import theme
 from .a11y import announce, set_accessible_name
 
 
@@ -31,62 +32,32 @@ def juger(valeur) -> list:
                  contraste.GRAND_AAA))]
 
 
-class ContrastesDialog(wx.Dialog):
+class ContrastesPanel(wx.Panel):
+    """Les associations de couleurs du document, puis l'évaluateur."""
 
-    def __init__(self, parent, mesures=None):
-        super().__init__(
-            parent, title="Contrastes des couleurs", size=(860, 680),
-            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.choisie = None         # la Mesure à montrer dans l'arbre
+    def __init__(self, parent, sur_aller=None):
+        super().__init__(parent)
         self._seuil = contraste.NORMAL
-        self._paires = contraste.paires(
-            [m for m in mesures or () if m.lisible])
+        self._paires = []
         s = wx.BoxSizer(wx.VERTICAL)
-        self.liste = None
-        if self._paires:
-            self._construire_liste(s)
+        self._construire_liste(s, sur_aller)
         self._construire_evaluateur(s)
-
-        bas = wx.StdDialogButtonSizer()
-        if self._paires:
-            aller = wx.Button(self, wx.ID_OK, "&Aller à ce texte")
-            aller.Bind(wx.EVT_BUTTON, self._sur_aller)
-            bas.AddButton(aller)
-        bas.AddButton(wx.Button(self, wx.ID_CANCEL, "Fermer"))
-        bas.Realize()
-        s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        self.charger(())
 
-        if self.liste is not None:
-            self.liste.Select(0)
-            self.liste.Focus(0)
-            self.liste.SetFocus()
-        else:
-            self.texte.SetValue("#000000")
-            self.fond.SetValue("#FFFFFF")
-            self.texte.SetFocus()
-
-    # ------------------------------------------------------ construction
-    def _construire_liste(self, s):
+    def charger(self, mesures):
+        self._paires = contraste.paires([m for m in mesures if m.lisible])
         mauvais = sum(not p.pire.suffisant for p in self._paires)
-        intro = wx.StaticText(self, label=(
+        self.intro.SetLabel(
             f"{len(self._paires)} association(s) de couleurs dans ce "
-            f"document, dont {mauvais} au contraste insuffisant. Mesuré sur "
-            "le texte des pages, pas sur celui des images ni des champs."))
-        intro.Wrap(820)
-        s.Add(intro, 0, wx.ALL, 10)
-        s.Add(wx.StaticText(self, label="Asso&ciations, de la moins à la "
-                                        "plus contrastée :"), 0, wx.LEFT, 10)
-        self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
-        set_accessible_name(self.liste, "Associations de couleurs")
-        for i, (nom, largeur) in enumerate((
-                ("Verdict", 100), ("Contraste", 100), ("Texte", 160),
-                ("Fond", 160), ("Où", 280))):
-            self.liste.InsertColumn(i, nom, width=largeur)
+            f"document, dont {mauvais} au contraste insuffisant.\nMesuré sur "
+            "le texte des pages, pas sur celui des images ni des champs.")
+        self.liste.DeleteAllItems()
         for i, p in enumerate(self._paires):
             m = p.pire
             self.liste.InsertItem(
-                i, "Suffisant" if m.suffisant else "Insuffisant")
+                i, "Suffisant" if m.suffisant else "Insuffisant",
+                theme.SANS if m.suffisant else theme.GRAVE)
             for colonne, valeur in enumerate((
                     contraste.en_francais(m.contraste),
                     decrire_couleur(m.couleur),
@@ -94,25 +65,68 @@ class ContrastesDialog(wx.Dialog):
                     + ("" if m.uni else " (fond varié)"),
                     f"{p.ou}, {p.style}"), start=1):
                 self.liste.SetItem(i, colonne, valeur)
+        for c in self._de_la_liste:
+            c.Show(bool(self._paires))
+        if self._paires:
+            self.liste.Select(0)
+            self.liste.Focus(0)
+            self._montrer(self._paires[0])
+        else:
+            self.texte.SetValue("#000000")
+            self.fond.SetValue("#FFFFFF")
+        self.Layout()
+
+    def focus_premier(self):
+        (self.liste if self._paires else self.texte).SetFocus()
+
+    def choisie(self):
+        """La Mesure de la ligne choisie."""
+        return self._paires[max(self.liste.GetFirstSelected(), 0)].pire \
+            if self._paires else None
+
+    # ------------------------------------------------------ construction
+    def _construire_liste(self, s, sur_aller):
+        self.intro = wx.StaticText(self, label="")
+        s.Add(self.intro, 0, wx.ALL, 8)
+        etiquette = wx.StaticText(self, label=(
+            "Asso&ciations, de la moins à la plus contrastée :"))
+        s.Add(etiquette, 0, wx.LEFT, 8)
+        self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        set_accessible_name(self.liste, "Associations de couleurs")
+        for i, (nom, largeur) in enumerate((
+                ("Verdict", 110), ("Contraste", 100), ("Texte", 160),
+                ("Fond", 160), ("Où", 280))):
+            self.liste.InsertColumn(i, nom, width=self.FromDIP(largeur))
+        theme.rangees(self.liste)
+        theme.etirer(self.liste, 4)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         s.Add(self.liste, 2, wx.EXPAND | wx.ALL, 10)
-        s.Add(wx.StaticText(self, label="Exe&mples de textes concernés :"),
-              0, wx.LEFT, 10)
+        exemples = wx.StaticText(self, label=(
+            "Exe&mples de textes concernés :"))
+        s.Add(exemples, 0, wx.LEFT, 8)
         self.exemples = wx.TextCtrl(
             self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         set_accessible_name(self.exemples, "Exemples de textes concernés")
-        s.Add(self.exemples, 1, wx.EXPAND | wx.ALL, 10)
+        self.liste.SetMinSize(self.FromDIP(wx.Size(-1, 96)))
+        self.exemples.SetMinSize(self.FromDIP(wx.Size(-1, 48)))
+        s.Add(self.exemples, 1, wx.EXPAND | wx.ALL, 8)
+        self.b_aller = wx.Button(self, label="Aller à ce te&xte")
+        s.Add(self.b_aller, 0, wx.LEFT | wx.BOTTOM, 8)
+        if sur_aller is not None:
+            self.b_aller.Bind(wx.EVT_BUTTON,
+                              lambda _e: sur_aller(self.choisie()))
+            self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED,
+                            lambda _e: sur_aller(self.choisie()))
+        self._de_la_liste = (self.intro, etiquette, self.liste, exemples,
+                             self.exemples, self.b_aller)
 
     def _construire_evaluateur(self, s):
-        titre = wx.StaticText(self, label="Essayer deux couleurs")
-        police = titre.GetFont()
-        police.MakeBold()
-        titre.SetFont(police)
-        s.Add(titre, 0, wx.LEFT | wx.TOP, 10)
-        ligne = wx.BoxSizer(wx.HORIZONTAL)
+        s.Add(theme.soustitre(self, "Essayer deux couleurs"), 0,
+              wx.EXPAND | wx.LEFT | wx.TOP, 8)
+        ligne = wx.WrapSizer(wx.HORIZONTAL)
         self.texte = self._champ(ligne, "Couleur du &texte :",
                                  "Couleur du texte, par exemple #767676")
-        self.fond = self._champ(ligne, "Couleur du f&ond :",
+        self.fond = self._champ(ligne, "Couleur du fo&nd :",
                                 "Couleur du fond, par exemple #FFFFFF")
         self.proposer = wx.Button(self, label="&Proposer un texte plus "
                                               "contrasté")
@@ -124,7 +138,7 @@ class ContrastesDialog(wx.Dialog):
         colonne = wx.BoxSizer(wx.VERTICAL)
         colonne.Add(wx.StaticText(self, label="&Résultat :"), 0)
         self.resultat = wx.TextCtrl(
-            self, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 110))
+            self, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 92))
         set_accessible_name(self.resultat, "Résultat")
         colonne.Add(self.resultat, 1, wx.EXPAND)
         ligne.Add(colonne, 2, wx.EXPAND | wx.RIGHT, 10)
@@ -144,7 +158,10 @@ class ContrastesDialog(wx.Dialog):
 
     # ------------------------------------------------------------ actions
     def _sur_selection(self, event):
-        paire = self._paires[event.GetIndex()]
+        if event.GetIndex() < len(self._paires):
+            self._montrer(self._paires[event.GetIndex()])
+
+    def _montrer(self, paire):
         m = paire.pire
         self._seuil = m.seuil
         vus = dict.fromkeys(f"Page {x.page + 1} : {x.texte}"
@@ -187,9 +204,26 @@ class ContrastesDialog(wx.Dialog):
             announce(f"Texte : {decrire_couleur(trouvee)}. Contraste : "
                      + contraste.en_francais(contraste.rapport(trouvee, fond)))
 
-    def _sur_aller(self, _event):
-        self.choisie = self._paires[
-            max(self.liste.GetFirstSelected(), 0)].pire
+
+class ContrastesDialog(wx.Dialog):
+    """Le même panneau, ouvert depuis un problème ou sans document."""
+
+    def __init__(self, parent, mesures=None):
+        super().__init__(
+            parent, title="Contrastes des couleurs", size=(900, 720),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self.choisie = None         # la Mesure à montrer dans l'arbre
+        s = wx.BoxSizer(wx.VERTICAL)
+        self.panneau = ContrastesPanel(self, self._sur_aller)
+        self.panneau.charger(mesures or ())
+        s.Add(self.panneau, 1, wx.EXPAND | wx.ALL, 4)
+        s.Add(wx.Button(self, wx.ID_CANCEL, "Fermer"), 0,
+              wx.ALL | wx.ALIGN_RIGHT, 10)
+        self.SetSizer(s)
+        self.panneau.focus_premier()
+
+    def _sur_aller(self, mesure):
+        self.choisie = mesure
         self.EndModal(wx.ID_OK)
 
 

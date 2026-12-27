@@ -5,6 +5,7 @@ from dataclasses import replace
 from pikepdf import Dictionary, String
 
 from ..core import edition, interactifs, remedes, tableaux
+from .vues import LIVRER
 
 
 class ActionsCorriger:
@@ -50,7 +51,7 @@ class ActionsCorriger:
         reste = sum(c.a_juger for c in grille.evaluer(
             self.f._rapport, self.f.doc.validations))
         return (f"Plus rien à corriger ici. {reste} critère(s) attendent "
-                "votre jugement (F8), puis la validation veraPDF (F9). "
+                "votre jugement (Ctrl+3), puis la validation veraPDF (Ctrl+7). "
                 "Pensez à enregistrer.")
 
     # ----------------------------------------------------------- actions
@@ -88,7 +89,7 @@ class ActionsCorriger:
 
     def _metadonnees(self, genre, valeur):
         """
-        Ne change qu'une valeur. L'onglet Métadonnées la reçoit aussi : c'est
+        Ne change qu'une valeur. La vue Document la reçoit aussi : c'est
         lui qui est écrit à l'enregistrement.
         """
         libelle, champ, nouvelle = {
@@ -144,4 +145,4 @@ class ActionsCorriger:
          "signets": f.corrections.signets,
          "contrastes": f.corrections.contrastes,
          "liens": f.corrections.liens,
-         "verapdf": lambda: f._sur_focus_verapdf(None)}[outil]()
+         "verapdf": lambda: f.aller(LIVRER)}[outil]()

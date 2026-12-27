@@ -7,8 +7,8 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 
 | N° | Ce que vous faites | Ce que vous devez entendre |
 | --- | --- | --- |
-| 1 | Ctrl+O, choisir un PDF | Le nom du fichier, puis le nombre de problèmes |
-| 2 | F6, puis flèches dans l'arbre | Le rôle, puis le texte ; « PROBLÈME » s'il y en a un |
+| 1 | Ctrl+O, choisir un PDF | « Corriger les … problèmes, bouton », puis le nombre de problèmes |
+| 2 | Ctrl+4, puis flèches dans l'arbre | Le rôle, puis le texte ; « PROBLÈME » s'il y en a un |
 | 3 | Alt+Maj+Bas sur un paragraphe | L'élément, puis où il a été déplacé |
 | 4 | Touche Applications dans l'arbre | Le menu des actions sur l'élément |
 | 5 | Menu Structure, « Fusionner avec les suivants » | Le titre de la boîte, son explication, puis le champ « Nombre d'éléments » |
@@ -23,14 +23,18 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 | 14 | Tab depuis l'arbre jusqu'à « Emplacement et apparence » | La page, la position, la taille et la couleur |
 | 15 | F9, « Valider » | Le début de la validation, puis le verdict, sans rien toucher |
 | 16 | F9, « Valider », puis Espace aussitôt | « Validation annulée » |
-| 17 | Menu Outils, « Contrastes des couleurs », puis flèches | Le verdict, le contraste, les deux couleurs et la page |
-| 18 | Dans cette boîte, « Proposer un texte plus contrasté » | La couleur trouvée et son contraste |
+| 17 | Ctrl+6, puis flèches | Le verdict, le contraste, les deux couleurs et la page |
+| 18 | Dans cette vue, « Proposer un texte plus contrasté » | La couleur trouvée et son contraste |
 | 19 | F3, puis flèches | Le problème, l'endroit et la gravité |
 | 20 | Entrée sur une image sans description | « Texte alternatif », champ de saisie |
 | 21 | Écrire, puis Entrée, s'il reste une autre image | « Appliqué », le nombre restant et l'image suivante |
 | 22 | Même chose sur la dernière image | « Appliqué », le nombre restant, puis la ligne suivante de la liste |
 | 23 | Échap depuis le champ | Le retour à la liste |
 | 24 | Ctrl+Z dans la liste | « Annulé », puis le problème revenu |
+| 25 | Démarrer TagWright | « Ouvrir un PDF, bouton » |
+| 26 | F6 jusqu'à la liste des vues, puis flèches | « Vues, liste », puis chaque vue et ce qu'il y reste à faire |
+| 27 | Entrée sur une vue | Le premier contrôle utile de cette vue |
+| 28 | Fermer le PDF, puis Tab | L'accueil, puis la liste des documents récents |
 
 À vérifier aussi, sans lecteur d'écran :
 

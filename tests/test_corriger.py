@@ -11,6 +11,7 @@ from test_interface_corrections import (  # noqa: E402, F401
 
 from tagwright.core import regles, remedes  # noqa: E402
 from tagwright.core.structure import NoeudStructure, Probleme  # noqa: E402
+from tagwright.ui.vues import CORRIGER  # noqa: E402
 
 TITRE = ligne(50, 760, "Titre", 24)
 IMAGES = TITRE + b"".join(b"60 %d 40 40 re f " % y + ligne(
@@ -59,7 +60,7 @@ def vue(ouvrir, monkeypatch):  # noqa: F811
     def _vue(*args, **options):
         f = ouvrir(*args, **options)
         f.metadata_panel.charger(f.doc.lire_metadonnees())
-        f._aller_a_corriger()
+        f.aller(CORRIGER)
         f.corriger_panel.dits = dits
         return f, f.corriger_panel
     return _vue
@@ -123,7 +124,7 @@ def test_decrire_trois_images_de_suite(vue, monkeypatch):
     assert "IMG-01" not in _regles(p)
     assert [n.alt for n in _document(f).enfants if n.role == "Figure"] == [
         f"Un carré noir, numéro {n}" for n in range(3)]
-    assert f.notebook.GetSelection() == 5
+    assert f.vues.GetSelection() == CORRIGER
 
     # Annuler revient au problème annulé.
     _focus(monkeypatch, p.liste)
@@ -156,7 +157,7 @@ def test_image_decorative(vue):
     p._rendre_decoratif()
     _laisser_faire()
     assert _regles(p).count("IMG-01") == 2 and p._courant.regle == "IMG-01"
-    assert f.notebook.GetSelection() == 5
+    assert f.vues.GetSelection() == CORRIGER
 
 
 def test_titre_langue_et_option(vue):
@@ -166,7 +167,7 @@ def test_titre_langue_et_option(vue):
     p.texte.SetValue("Rapport annuel")
     p.appliquer()
     assert "DOC-04" not in _regles(p)
-    # L'onglet Métadonnées, écrit à l'enregistrement, dit la même chose.
+    # La vue Document, écrite à l'enregistrement, dit la même chose.
     assert f.metadata_panel.champ_titre.GetValue() == "Rapport annuel"
     _aller_a(p, "DOC-05")
     assert p._controle() is p.b_outil
@@ -188,7 +189,7 @@ def test_titre_langue_et_option(vue):
     p.appliquer()
     assert "DOC-02" not in _regles(p)
 
-    # Annuler le titre l'enlève aussi de l'onglet Métadonnées.
+    # Annuler le titre l'enlève aussi de la vue Document.
     for _ in range(3):
         f._annuler_ou_retablir(True)
     assert f.metadata_panel.champ_titre.GetValue() == ""

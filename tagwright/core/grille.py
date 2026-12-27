@@ -82,7 +82,7 @@ _LIENS = {
 _CONSEILS = {
     "2.2": "TagWright mesure le texte des pages. Restent à regarder : le "
            "texte dans les images et dans les champs.",
-    "6.1": "Parcourir l'arbre dans l'onglet Structure : son ordre est celui "
+    "6.1": "Parcourir l'arbre dans la vue Structure : son ordre est celui "
            "de la lecture.",
 }
 

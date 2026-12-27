@@ -372,7 +372,7 @@ def _reunir_verapdf(rapport):
         if test == "5-1":
             description = ("Le marqueur PDF/UA est absent. C'est normal tant "
                            "que les autres problèmes ne sont pas corrigés.")
-            correction = ("En dernier : onglet Validation PDF/UA, bouton "
+            correction = ("En dernier : vue Livrer, bouton "
                           "« Marqueur PDF/UA ».")
             priorite = regles.MINEUR
         if noeud is not None:

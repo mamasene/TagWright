@@ -2,7 +2,12 @@
 
 Analyse faite le 27 décembre 2026 sur la version en développement. Chaque écran a été ouvert avec un document d'essai, et le parcours au clavier relevé. Il manque l'essentiel, que seul un essai peut donner : l'avis d'auditeurs, voyants ou non.
 
-Fait : la boîte « Contrastes des couleurs », et l'étape 1, « Corriger sur place ». C'est pour l'instant un sixième onglet, « À corriger » (F3) ; les autres n'ont pas changé.
+**Fait le 27 décembre 2026** : les étapes 1, 2 et 4, et la vue « Livrer » de l'étape 3. La suite décrit la proposition ; ce qui a changé en route :
+
+- « Livrer » est une septième vue (Ctrl+7), pas une boîte : on y revient sans rien rouvrir.
+- La vue « À juger » garde la liste des critères et la boîte de jugement.
+- Les menus n'ont pas encore été rangés.
+- Le contraste élevé de Windows est lu au démarrage de TagWright.
 
 ## Ce qui marche, et qu'il faut garder
 
@@ -36,7 +41,7 @@ Avec NVDA, corriger dix images sans description donnerait ceci :
 
 Trois zones, dans cet ordre au clavier. F6 passe de l'une à l'autre.
 
-1. **La liste des vues**, à gauche, remplace les onglets. Flèches pour choisir, Ctrl+1 à Ctrl+6 pour y aller directement. Chaque vue dit ce qu'il y reste à faire, par exemple « À corriger, 12 ».
+1. **La liste des vues**, à gauche, remplace les onglets. Flèches pour choisir, Ctrl+1 à Ctrl+7 pour y aller directement. Chaque vue dit ce qu'il y reste à faire, par exemple « À corriger, 12 ».
 2. **La liste de travail**, au centre : problèmes, critères, arbre ou lecture, selon la vue.
 3. **L'élément choisi**, à droite : de quoi il s'agit, où il est, l'aperçu, et le contrôle qui sert à le corriger. Jamais un renvoi vers un autre écran.
 
@@ -88,7 +93,7 @@ Un état s'écrit toujours en toutes lettres ; la couleur ne fait que le confirm
 Chaque étape laisse une application utilisable, et se termine par un essai avec NVDA.
 
 1. **Corriger sur place (fait).** La vue « À corriger », avec le contrôle de correction à droite et le passage au problème suivant. C'est le plus grand gain.
-2. **La nouvelle navigation.** La liste des vues remplace les onglets ; accueil et documents récents.
-3. **À juger et Livrer.** Les critères un par un, puis la boîte unique de fin.
-4. **L'aspect.** Palette, tailles, aperçu visible au départ, contraste élevé.
+2. **La nouvelle navigation (fait).** La liste des vues remplace les onglets ; accueil et documents récents.
+3. **À juger et Livrer (Livrer fait).** Les critères un par un, puis la boîte unique de fin.
+4. **L'aspect (fait, sauf le thème sombre).** Palette, tailles, aperçu visible au départ, contraste élevé.
 5. **Rangement des menus**, puis essai par trois auditeurs, dont au moins un utilisateur de lecteur d'écran.

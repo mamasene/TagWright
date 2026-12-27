@@ -274,7 +274,7 @@ def _balise(c):
        matterhorn=("11-001", "11-006"),
        verapdf=("7.2-2", "7.2-21", "7.2-22", "7.2-23", "7.2-24", "7.2-25",
                 "7.2-30", "7.2-31", "7.2-32", "7.2-33", "7.2-34"),
-       correction="Onglet Métadonnées (F5), champ Langue.")
+       correction="Vue Document (F5), champ Langue.")
 def _langue(c):
     if _texte(c.pdf.Root.get("/Lang")):
         return
@@ -332,7 +332,7 @@ def _codes_langue(c):
 
 @regle("DOC-04", "Le document a un titre", wcag=("2.4.2",),
        matterhorn=("06-001", "06-003"), verapdf=("7.1-8", "7.1-9"),
-       correction="Onglet Métadonnées (F5), champ Titre.")
+       correction="Vue Document (F5), champ Titre.")
 def _titre(c):
     xmp = ""
     if "/Metadata" in c.pdf.Root:
@@ -356,7 +356,7 @@ def _titre(c):
 @regle("DOC-05", "Le titre s'affiche à la place du nom de fichier",
        wcag=("2.4.2",), matterhorn=("07-001", "07-002"),
        verapdf=("7.1-10",), priorite=MINEUR,
-       correction="Onglet Métadonnées (F5), case « Afficher le titre du document ».")
+       correction="Vue Document (F5), case « Afficher le titre du document ».")
 def _afficher_titre(c):
     if not metadata._lire_display_doc_title(c.pdf):
         yield Constat("L'option « afficher le titre du document plutôt que le "
@@ -581,7 +581,7 @@ def _types_detournes(c):
 
 @regle("IMG-01", "Chaque image a un texte alternatif", wcag=("1.1.1",),
        matterhorn=("13-004",), verapdf=("7.3-1",), priorite=BLOQUANT,
-       correction="Onglet Structure, champ « Texte alternatif », ou "
+       correction="Vue Structure, champ « Texte alternatif », ou "
                   "« Marquer comme décoratif ».")
 def _alt(c):
     for n in c.exiger_type("Figure"):
@@ -649,7 +649,7 @@ def _niveau(noeud):
 
 @regle("TIT-01", "Les niveaux de titre se suivent", wcag=("1.3.1",),
        matterhorn=("14-002", "14-003"), verapdf=("7.4.2-1",),
-       correction="Onglet Structure : changer le rôle du titre.")
+       correction="Vue Structure : changer le rôle du titre.")
 def _hierarchie(c):
     c.exiger_balisage()
     titres = [n for n in c.noeuds if _niveau(n)]
@@ -671,7 +671,7 @@ def _hierarchie(c):
 
 
 @regle("TIT-02", "Le document contient des titres", wcag=("1.3.1", "2.4.6"),
-       correction="Onglet Structure : donner le rôle H1, H2… aux intitulés.")
+       correction="Vue Structure : donner le rôle H1, H2… aux intitulés.")
 def _titres_presents(c):
     c.exiger_balisage()
     if not any(_niveau(n) or n.type == "H" for n in c.noeuds):

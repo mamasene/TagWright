@@ -1,9 +1,9 @@
 """
-Onglet « Validation PDF/UA » : lance veraPDF, le validateur de référence,
+Partie veraPDF de la vue « Livrer » : lance veraPDF, le validateur de référence,
 et affiche son rapport de façon accessible (NVDA).
 
-TagWright donne SON audit maison (onglet Audit). veraPDF donne le verdict
-AUTORITAIRE de la norme PDF/UA. Cet onglet permet de croiser les deux :
+TagWright donne SON audit maison (vue À corriger). veraPDF donne le verdict
+AUTORITAIRE de la norme PDF/UA. Ce panneau permet de croiser les deux :
 après avoir corrigé un document, on lance veraPDF pour confirmer la
 conformité selon la référence officielle.
 """
@@ -12,6 +12,7 @@ import threading
 import time
 
 import wx
+from . import theme
 from .a11y import announce, indiquer, set_accessible_name
 from ..core import verapdf
 
@@ -31,7 +32,7 @@ class VeraPDFPanel(wx.Panel):
         # Fonction qui renvoie le rapport de structure courant (l'arbre), pour
         # relier une localisation veraPDF à l'élément à éditer.
         self._get_rapport_structure = get_rapport_structure
-        # Fonction qui bascule sur l'onglet Structure et sélectionne un nœud.
+        # Fonction qui bascule sur la vue Structure et sélectionne un nœud.
         self._on_aller_au_noeud = on_aller_au_noeud
         # Fonction qui dit si les numéros d'objets du verdict sont encore ceux
         # du document en mémoire.
@@ -137,10 +138,21 @@ class VeraPDFPanel(wx.Panel):
         self.btn_aller.Bind(wx.EVT_BUTTON, self._on_aller_localisation)
         sizer.Add(self.btn_aller, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
+        self._resultats = (lbl, self.liste, lbl_det, self.detail, lbl_loc,
+                           self.liste_loc, self.btn_aller)
+        theme.rangees(self.liste)
+        theme.etirer(self.liste, 1)
         self.SetSizer(sizer)
         self._etat_initial()
 
+    def _montrer_resultats(self, montrer):
+        """Pas de listes vides tant que veraPDF n'a rien trouvé."""
+        for c in self._resultats:
+            c.Show(montrer)
+        self.Layout()
+
     def _etat_initial(self):
+        self._montrer_resultats(False)
         self.verdict.SetLabel("")
         self.synthese.SetLabel(
             "Enregistrez votre PDF, puis lancez la validation."
@@ -166,7 +178,7 @@ class VeraPDFPanel(wx.Panel):
         if self.verdict.GetLabel() == "VERDICT PÉRIMÉ":
             return
         self.verdict.SetLabel("VERDICT PÉRIMÉ")
-        self.verdict.SetForegroundColour(wx.Colour(150, 90, 0))
+        self.verdict.SetForegroundColour(wx.Colour(theme.OCRE))
         self.synthese.SetLabel(
             "Le document a changé depuis la validation. Enregistrez-le, puis "
             "relancez la validation. "
@@ -353,7 +365,7 @@ class VeraPDFPanel(wx.Panel):
             "ne contrôle pas tout.\n\n"
             "Avant de déclarer la conformité, vérifiez vous-même les textes "
             "alternatifs, l'ordre de lecture, les titres et la langue : voyez "
-            "« Critères à juger » dans l'onglet Audit.\n\n"
+            "la vue « À juger ».\n\n"
             "Ajouter le marqueur PDF/UA-1 maintenant ?",
             "Déclarer la conformité PDF/UA",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
@@ -477,7 +489,7 @@ class VeraPDFPanel(wx.Panel):
         if rapport is None:
             wx.MessageBox(
                 "Aucune structure n'est chargée. Ouvrez un PDF et analysez-le "
-                "d'abord (l'onglet Structure doit être rempli).",
+                "d'abord (la vue Structure doit être rempli).",
                 "Structure non chargée", wx.OK | wx.ICON_INFORMATION,
             )
             return
@@ -521,6 +533,7 @@ class VeraPDFPanel(wx.Panel):
         nom = _os.path.basename(chemin) if chemin else "?"
         self._info_validation = f"Validé : {nom} à {heure}"
 
+        self._montrer_resultats(not rap.erreur and not rap.conforme)
         if rap.erreur:
             self.verdict.SetLabel("Validation impossible")
             self.synthese.SetLabel(rap.erreur)
@@ -529,7 +542,7 @@ class VeraPDFPanel(wx.Panel):
 
         if rap.conforme:
             self.verdict.SetLabel("CONFORME PDF/UA")
-            self.verdict.SetForegroundColour(wx.Colour(0, 130, 0))
+            self.verdict.SetForegroundColour(wx.Colour(theme.VERT))
             self.synthese.SetLabel(
                 f"Le document est conforme à la norme {rap.profil}. "
                 f"{rap.regles_passees} règles vérifiées, aucune en échec. "
@@ -539,7 +552,7 @@ class VeraPDFPanel(wx.Panel):
             announce("Document conforme PDF/UA selon veraPDF.")
         else:
             self.verdict.SetLabel("NON CONFORME PDF/UA")
-            self.verdict.SetForegroundColour(wx.Colour(180, 0, 0))
+            self.verdict.SetForegroundColour(wx.Colour(theme.ROUGE))
             self.synthese.SetLabel(
                 f"{rap.regles_echouees} règle(s) non respectée(s), "
                 f"{rap.checks_echoues} échec(s) au total. "
@@ -552,7 +565,6 @@ class VeraPDFPanel(wx.Panel):
                 self.liste.InsertItem(i, ref)
                 self.liste.SetItem(i, 1, r.description)
                 self.liste.SetItem(i, 2, str(r.nb_echecs))
-                self.liste.SetItemTextColour(i, wx.Colour(180, 0, 0))
             self._regles_affichees = list(rap.regles)
             announce(f"Document non conforme. "
                      f"{rap.regles_echouees} règle non respectée.")

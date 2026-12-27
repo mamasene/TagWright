@@ -13,6 +13,7 @@ Tout est labellisé et utilisable au clavier pour NVDA.
 """
 
 import wx
+from . import theme
 from .a11y import indiquer, set_accessible_name
 from ..core import edition
 
@@ -33,9 +34,8 @@ class PropertiesPanel(wx.Panel):
 
         sizer = wx.BoxSizer(wx.VERTICAL)
 
-        titre = wx.StaticText(self, label="Propriétés de l'élément")
-        f = titre.GetFont(); f.MakeBold(); titre.SetFont(f)
-        sizer.Add(titre, 0, wx.ALL, 6)
+        sizer.Add(theme.soustitre(self, "L'élément choisi"), 0,
+                  wx.EXPAND | wx.ALL, 8)
 
         grille = wx.FlexGridSizer(cols=2, vgap=8, hgap=8)
         grille.AddGrowableCol(1, 1)
@@ -233,6 +233,11 @@ class PropertiesPanel(wx.Panel):
         if not self._charge_en_cours and self._on_modifie:
             self._on_modifie()
         event.Skip()
+
+    def focus_premier(self):
+        """Sans élément modifiable, le rôle est grisé : au champ suivant."""
+        (self.choix_role if self.choix_role.IsEnabled()
+         else self.val_texte).SetFocus()
 
     def focus_alt(self):
         """Place le focus sur le champ texte alternatif (pour l'édition rapide)."""

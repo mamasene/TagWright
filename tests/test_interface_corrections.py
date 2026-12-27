@@ -12,6 +12,7 @@ from test_corrections import Atelier, champ, ligne, lien  # noqa: E402
 from test_interface import fenetre  # noqa: E402, F401
 
 from tagwright.core import arbre  # noqa: E402
+from tagwright.ui.vues import LECTURE, STRUCTURE  # noqa: E402
 
 TEXTE = (ligne(50, 760, "Titre", 24) + ligne(50, 700, "Premier paragraphe")
          + ligne(50, 640, "Deuxieme paragraphe") + ligne(50, 580, "Troisieme"))
@@ -90,10 +91,10 @@ def _verifier_lettres(fenetre_wx, autres=()):
     assert _doublons([*libelles, *autres]) == [], fenetre_wx
 
 
-def test_lettres_distinctes_dans_les_onglets(fenetre):  # noqa: F811
+def test_lettres_distinctes_dans_les_vues(fenetre):  # noqa: F811
     barre = [t for _, t in fenetre.GetMenuBar().GetMenus()]
-    for i in range(fenetre.notebook.GetPageCount()):
-        _verifier_lettres(fenetre.notebook.GetPage(i), barre)
+    for i in range(fenetre.vues.GetPageCount()):
+        _verifier_lettres(fenetre.vues.GetPage(i), barre)
 
 
 # ------------------------------------------------------------------- arbre
@@ -225,18 +226,18 @@ def test_signets(ouvrir):
 
 def test_ordre_de_lecture_mene_a_l_element(ouvrir):
     f = ouvrir()
-    f._sur_focus_lecture(None)
+    f.aller(LECTURE)
     texte = f.lecture_panel.texte
     assert "Deuxieme paragraphe" in texte.GetValue()
     rang = texte.GetValue().split("\n").index("Deuxieme paragraphe")
     texte.SetInsertionPoint(texte.XYToPosition(3, rang))
     f.lecture_panel.aller()
     _laisser_faire()
-    assert f.notebook.GetSelection() == 1
+    assert f.vues.GetSelection() == STRUCTURE
     assert f.tree_panel.noeud_choisi().texte == "Deuxieme paragraphe"
     # Un changement se voit sans rien relancer.
     f.corrections.deplacer(False)
-    f._sur_focus_lecture(None)
+    f.aller(LECTURE)
     lignes = texte.GetValue().split("\n")
     assert lignes.index("Troisieme") < lignes.index("Deuxieme paragraphe")
 
@@ -362,18 +363,19 @@ def test_contrastes(ouvrir, monkeypatch):
                         dits.append)
 
     def agir(dlg):
-        assert dlg.liste.GetItemCount() == 3
-        assert dlg.liste.GetItemText(0) == "Insuffisant"
-        assert dlg.texte.GetValue() in ("#B2B2B2", "#B3B3B3")
-        assert "Texte trop clair" in dlg.exemples.GetValue()
-        assert "INSUFFISANT" in dlg.resultat.GetValue()
-        dlg._sur_proposer(None)
-        assert "Texte courant : suffisant" in dlg.resultat.GetValue()
+        p = dlg.panneau
+        assert p.liste.GetItemCount() == 3
+        assert p.liste.GetItemText(0) == "Insuffisant"
+        assert p.texte.GetValue() in ("#B2B2B2", "#B3B3B3")
+        assert "Texte trop clair" in p.exemples.GetValue()
+        assert "INSUFFISANT" in p.resultat.GetValue()
+        p._sur_proposer(None)
+        assert "Texte courant : suffisant" in p.resultat.GetValue()
         assert dits and "pour 1" in dits[0]
-        dlg.fond.SetValue("bleu")
-        assert "hexadécimaux" in dlg.resultat.GetValue()
-        assert not dlg.proposer.IsEnabled()
-        dlg.choisie = dlg._paires[0].pire
+        p.fond.SetValue("bleu")
+        assert "hexadécimaux" in p.resultat.GetValue()
+        assert not p.proposer.IsEnabled()
+        dlg.choisie = p.choisie()
     _repondre(monkeypatch, ContrastesDialog, wx.ID_OK, agir)
     f.corrections.contrastes()
     _laisser_faire()
@@ -384,9 +386,10 @@ def test_contrastes_sans_document(fenetre, monkeypatch):  # noqa: F811
     from tagwright.ui.contrastes_dialog import ContrastesDialog
     vus = []
     _repondre(monkeypatch, ContrastesDialog, wx.ID_CANCEL, lambda dlg:
-              vus.append((dlg.liste, dlg.resultat.GetValue())))
+              vus.append((dlg.panneau.liste.IsShown(),
+                          dlg.panneau.resultat.GetValue())))
     fenetre.corrections.contrastes()
-    assert vus[0][0] is None and "21,00 pour 1" in vus[0][1]
+    assert vus[0][0] is False and "21,00 pour 1" in vus[0][1]
 
 
 def test_parcours_etape_titres(ouvrir):
@@ -399,3 +402,156 @@ def test_parcours_etape_titres(ouvrir):
     f.corrections._etape_titres()
     _laisser_faire()
     assert f.props_panel._noeud.role == "H4"
+
+
+# ---------------------------------------------------------- vues et accueil
+
+def _zone(f, controle, sens=1):
+    """La fonction de focus que F6 choisit depuis ce contrôle."""
+    zones = f.vues._zones()
+    appels = []
+    f.vues._zones = lambda: [(c, lambda i=i: appels.append(i))
+                             for i, (c, _) in enumerate(zones)]
+    f.vues.zone_suivante(sens, controle)
+    del f.vues._zones
+    return appels[0]
+
+
+def test_vues_et_comptes(ouvrir):
+    from tagwright.ui.vues import CORRIGER, DOCUMENT, JUGER
+    f = ouvrir()
+    liste = f.vues.liste
+    nb, a_juger = len(f._rapport.problemes), f.audit_panel.a_juger
+    assert liste.GetItemText(CORRIGER) == f"À corriger, {nb}"
+    assert liste.GetItemText(JUGER) == f"À juger, {a_juger}"
+    # Choisir une ligne montre la vue ; aller à une vue choisit la ligne.
+    liste.Select(LECTURE)
+    assert f.vues.GetSelection() == LECTURE and f._lecture_a_jour
+    f.aller(CORRIGER)
+    assert liste.GetFirstSelected() == CORRIGER
+    assert f.vues.titre.GetLabel() == "À corriger"
+    # Un clic dans le vide ne laisse pas la liste sans choix.
+    liste.Select(CORRIGER, 0)
+    _laisser_faire()
+    assert liste.GetFirstSelected() == CORRIGER
+    # Vider la liste des problèmes change le compte et l'action conseillée.
+    f.aller(DOCUMENT)
+    assert str(nb) in f.document_panel.b_agir.GetLabel()
+    f._rapport.problemes.clear()
+    f._maj_vues()
+    assert liste.GetItemText(CORRIGER) == "À corriger"
+    assert f.document_panel.b_agir.GetLabel() == f"Juger {a_juger} critères"
+    f.document_panel._action()
+    assert f.vues.GetSelection() == JUGER
+
+
+def test_action_conseillee_sans_balisage(ouvrir):
+    f = ouvrir(baliser=False)
+    assert "balisage" in f.document_panel.b_agir.GetLabel()
+    assert "non balisé" in f.document_panel.etat.GetValue()
+
+
+def test_etat_enregistre(ouvrir):
+    f = ouvrir()
+    assert f.vues.etat.GetLabel() == "Enregistré"
+    _choisir(f, 1)
+    f.corrections.deplacer(False)
+    assert "non enregistrées" in f.vues.etat.GetLabel()
+    assert "non enregistrées" in f.document_panel.etat.GetValue()
+
+
+def test_f6_fait_le_tour(ouvrir):
+    f = ouvrir()
+    f.vues.SetSelection(STRUCTURE)
+    v = f.vues
+    assert _zone(f, v.liste) == 1
+    assert _zone(f, f.tree_panel.tree) == 2
+    assert _zone(f, f.props_panel.champ_alt) == 0
+    assert _zone(f, v.liste, -1) == 2
+    assert _zone(f, f.props_panel.champ_alt, -1) == 1
+
+
+def test_accueil_et_documents_recents(ouvrir, tmp_path, monkeypatch):
+    from tagwright.ui import accueil_panel
+    f = ouvrir()
+    chemin = f.doc.chemin
+    accueil = f.accueil
+    f._sur_fermer_pdf(None)
+    assert accueil.IsShown() and not f.vues.droite.IsShown()
+    assert not accueil.liste.IsShown()
+    f.ouvrir_chemin(chemin)
+    _laisser_faire()
+    assert not accueil.IsShown() and f.vues.droite.IsShown()
+    f.ouvrir_chemin(chemin)                      # une seule fois dans la liste
+    f._sur_fermer_pdf(None)
+    assert accueil.liste.GetItemCount() == 1
+    assert accueil.liste.GetItemText(0) == "ouvert.pdf"
+    f._maj_recents()
+    assert [i.GetItemLabelText() for i in f._menu_recents.GetMenuItems()] \
+        == ["1 ouvert.pdf"]
+    # Un fichier disparu quitte la liste ; on peut aussi tout effacer.
+    accueil_panel.retenir(str(tmp_path / "absent.pdf"))
+    assert [c for c in accueil_panel.recents() if "absent" in c] == []
+    accueil._sur_oublier(None)
+    assert accueil_panel.recents() == [] and not accueil.liste.IsShown()
+
+
+def test_vue_sans_document(fenetre, monkeypatch):  # noqa: F811
+    dits = []
+    monkeypatch.setattr("tagwright.ui.main_frame.announce", dits.append)
+    fenetre.aller(STRUCTURE)
+    assert "Ctrl+O" in dits[0] and fenetre.accueil.IsShown()
+
+
+def test_vue_couleurs(ouvrir):
+    from tagwright.ui.vues import COULEURS
+    f = ouvrir(TEXTE + b"0.7 g " + ligne(50, 500, "Texte trop clair"))
+    assert f.vues.liste.GetItemText(COULEURS) == "Couleurs, 1"
+    f._voir_couleurs()
+    p = f.couleurs_panel
+    assert p.liste.GetItemText(0) == "Insuffisant"
+    f.corrections.aller_a_la_mesure(p.choisie())
+    _laisser_faire()
+    assert f.vues.GetSelection() == STRUCTURE
+    assert f.props_panel._noeud.texte == "Texte trop clair"
+
+
+def test_auditer_un_dossier(ouvrir, tmp_path, monkeypatch):
+    from tagwright import lots
+    f = ouvrir()
+    (tmp_path / "s").mkdir()
+    choix = [str(tmp_path / "s"), str(tmp_path / "r")]
+    recu = []
+    monkeypatch.setattr(wx.DirDialog, "ShowModal", lambda d: wx.ID_OK)
+    monkeypatch.setattr(wx.DirDialog, "GetPath", lambda d: choix.pop(0))
+    monkeypatch.setattr(wx, "LaunchDefaultBrowser", recu.append)
+    monkeypatch.setattr(lots, "auditer", lambda cibles, sortie: (
+        recu.append((cibles, sortie)) or {"resume": {
+            "documents": 2, "avec_erreurs": 1, "echecs": 0}}))
+    f._auditer_dossier()
+    assert recu[0] == ([str(tmp_path / "s")], str(tmp_path / "r"))
+    assert "2 document(s)" in f.messages[-1]
+    assert recu[1].startswith("file:") and recu[1].endswith("index.html")
+
+
+def test_contraste_eleve_garde_les_couleurs_de_windows(monkeypatch):
+    from tagwright.ui import theme
+    app = wx.App(False)
+    monkeypatch.setattr(theme, "contraste_eleve", lambda: True)
+    f = wx.Frame(None)
+    b = wx.Button(f, label="x")
+    avant = b.GetBackgroundColour()
+    theme.principal(b)
+    assert b.GetBackgroundColour() == avant
+    f.Destroy()
+    app.Destroy()
+
+
+def test_couleurs_du_theme_lisibles():
+    from tagwright.core import contraste
+    from tagwright.ui import theme
+    for nom in ("ENCRE", "CANARD", "ROUGE", "OCRE", "VERT"):
+        for fond in (theme.PAGE, theme.MARGE):
+            assert contraste.rapport(
+                contraste.lire_hexa(getattr(theme, nom)),
+                contraste.lire_hexa(fond)) >= 4.5

@@ -12,6 +12,7 @@ import wx
 
 from ..core import edition, regles, remedes
 from ..core.structure import ERREUR
+from . import theme
 from .a11y import (
     announce, indiquer, set_accessible_name, touche_repetee)
 from .apercu_panel import ApercuPanel
@@ -42,28 +43,16 @@ class CorrigerPanel(wx.Panel):
         police.MakeBold()
         self.resume.SetFont(police)
         s.Add(self.resume, 0, wx.ALL, 8)
-        self.partage = partage = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE)
+        partage = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE)
         partage.SetMinimumPaneSize(260)
         partage.SetSashGravity(0.5)
         partage.SplitVertically(self._construire_liste(partage),
                                 self._construire_droite(partage))
-        partage.Bind(wx.EVT_SIZE, self._partager)
+        theme.partager(partage)
         s.Add(partage, 1, wx.EXPAND)
         self.SetSizer(s)
         self.Bind(wx.EVT_CHAR_HOOK, self._sur_touche)
         self.charger([], None)
-
-    def _partager(self, event):
-        """Moitié-moitié, dès que la fenêtre a sa vraie taille."""
-        event.Skip()
-        largeur = event.GetSize().width
-        if largeur > 600:
-            self.partage.Unbind(wx.EVT_SIZE, handler=self._partager)
-            wx.CallAfter(self._centrer)
-
-    def _centrer(self):
-        if self:
-            self.partage.SetSashPosition(self.partage.GetSize().width // 2)
 
     # ------------------------------------------------------ construction
     def _construire_liste(self, parent):
@@ -75,7 +64,9 @@ class CorrigerPanel(wx.Panel):
         set_accessible_name(self.liste, "Problèmes, Entrée pour corriger")
         for i, (nom, largeur) in enumerate((
                 ("Problème", 240), ("Où", 150), ("Gravité", 110))):
-            self.liste.InsertColumn(i, nom, width=largeur)
+            self.liste.InsertColumn(i, nom, width=self.FromDIP(largeur))
+        theme.rangees(self.liste, 32)
+        theme.etirer(self.liste, 0)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED,
                         lambda _e: self.focus_correction())
@@ -89,9 +80,9 @@ class CorrigerPanel(wx.Panel):
         s.Add(wx.StaticText(p, label="Le problème cho&isi :"), 0,
               wx.LEFT, 8)
         self.detail = wx.TextCtrl(
-            p, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 130))
+            p, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 104))
         set_accessible_name(self.detail, "Le problème choisi")
-        s.Add(self.detail, 2, wx.EXPAND | wx.ALL, 8)
+        s.Add(self.detail, 0, wx.EXPAND | wx.ALL, 8)
 
         # Une étiquette par contrôle, juste avant lui : c'est elle que lit le
         # lecteur d'écran.
@@ -111,9 +102,10 @@ class CorrigerPanel(wx.Panel):
             s.Add(controle, 0, wx.EXPAND | wx.ALL, 8)
 
         boutons = wx.WrapSizer(wx.HORIZONTAL)
-        self.b_appliquer = self._bouton(boutons, "Appli&quer et continuer",
-                                        self.appliquer)
-        self.b_outil = self._bouton(boutons, "Corriger…", self._ouvrir_outil)
+        self.b_appliquer = theme.principal(self._bouton(
+            boutons, "Appli&quer et continuer", self.appliquer))
+        self.b_outil = theme.principal(self._bouton(
+            boutons, "Corriger…", self._ouvrir_outil))
         self.b_decoratif = self._bouton(boutons, "Image décorati&ve",
                                         self._rendre_decoratif)
         self.b_correct = self._bouton(boutons, "C'est &correct",
@@ -122,12 +114,13 @@ class CorrigerPanel(wx.Panel):
                                     self._voir_dans_arbre)
         s.Add(boutons, 0, wx.EXPAND | wx.ALL, 8)
         self.apercu = ApercuPanel(p)
-        s.Add(self.apercu, 3, wx.EXPAND | wx.ALL, 8)
+        s.Add(self.apercu, 1, wx.EXPAND | wx.ALL, 8)
         p.SetSizer(s)
         return p
 
     def _bouton(self, sizer, libelle, action):
         b = wx.Button(self.droite, label=libelle)
+        b.SetMinSize(b.FromDIP(wx.Size(-1, 34)))
         b.Bind(wx.EVT_BUTTON, lambda _e: action())
         sizer.Add(b, 0, wx.RIGHT | wx.BOTTOM, 8)
         return b
@@ -144,7 +137,9 @@ class CorrigerPanel(wx.Panel):
         self.liste.Freeze()
         self.liste.DeleteAllItems()
         for i, p in enumerate(self._problemes):
-            self.liste.InsertItem(i, remedes.resumer(p))
+            self.liste.InsertItem(
+                i, remedes.resumer(p),
+                theme.GRAVE if p.categorie == ERREUR else theme.A_VOIR)
             self.liste.SetItem(i, 1, _ou(p))
             self.liste.SetItem(i, 2, _gravite(p))
         self.liste.Thaw()
@@ -197,6 +192,7 @@ class CorrigerPanel(wx.Panel):
         self.b_outil.Show(genre in (remedes.OUTIL, remedes.OPTION_TITRE))
         if self.b_outil.IsShown():
             self.b_outil.SetLabel(r.libelle)
+            self.b_outil.InvalidateBestSize()
         self.b_decoratif.Show(r.decoratif)
         self.b_correct.Show(p is not None and p.categorie != ERREUR)
         self.b_arbre.Show(p is not None and p._noeud is not None)

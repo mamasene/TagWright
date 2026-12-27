@@ -1,6 +1,5 @@
 """
-Panneau « Audit », en trois vues :
-  - les problèmes à traiter, du plus grave au moins grave ;
+Vue « À juger ». Une liste, et deux contenus au choix :
   - les critères que seul l'auditeur peut juger ;
   - tous les contrôles, y compris ce qui est conforme ou non testé.
 
@@ -10,20 +9,18 @@ ligne choisie est dans un champ de texte, juste après la liste.
 
 import wx
 
-from ..core import grille, regles
-from ..core.structure import ERREUR
+from ..core import grille
+from . import theme
 from .a11y import indiquer, set_accessible_name
 
-PROBLEMES, CRITERES, TOUT = range(3)
+CRITERES, TOUT = range(2)
 
 
 class AuditPanel(wx.Panel):
 
-    def __init__(self, parent, on_aller_au_noeud=None, on_juger=None):
+    def __init__(self, parent, on_juger=None):
         super().__init__(parent)
-        self._on_aller_au_noeud = on_aller_au_noeud
         self._on_juger = on_juger
-        self._problemes = []
         self._criteres = []
         self._resultats = []
         self._entrees = []        # objets affichés, dans l'ordre des lignes
@@ -34,75 +31,67 @@ class AuditPanel(wx.Panel):
         f = self.resume.GetFont()
         f.MakeBold()
         self.resume.SetFont(f)
-        s.Add(self.resume, 0, wx.ALL, 6)
-        self.couverture = wx.StaticText(self, label="")
-        s.Add(self.couverture, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        s.Add(self.resume, 0, wx.ALL, 8)
 
         ligne = wx.BoxSizer(wx.HORIZONTAL)
         ligne.Add(wx.StaticText(self, label="Affic&her :"), 0,
                   wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
-        self.vue = wx.Choice(self, choices=["", "", ""])
+        self.vue = wx.Choice(self, choices=["", ""])
         set_accessible_name(self.vue, "Afficher")
         self.vue.Bind(wx.EVT_CHOICE, lambda _e: self._remplir())
         ligne.Add(self.vue, 1)
-        s.Add(ligne, 0, wx.EXPAND | wx.ALL, 6)
+        s.Add(ligne, 0, wx.EXPAND | wx.ALL, 8)
 
+        s.Add(wx.StaticText(self, label="Critères et contrôles :"), 0,
+              wx.LEFT, 8)
         self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
         for i, (titre, largeur) in enumerate((
-                ("État", 120), ("Description", 460), ("Élément", 200),
-                ("Référence", 220))):
-            self.liste.InsertColumn(i, titre, width=largeur)
-        set_accessible_name(self.liste, "Résultats de l'audit")
-        s.Add(self.liste, 2, wx.EXPAND | wx.ALL, 6)
+                ("État", 120), ("Critère", 300), ("Thème", 170),
+                ("Référence", 160))):
+            self.liste.InsertColumn(i, titre, width=self.FromDIP(largeur))
+        theme.rangees(self.liste)
+        theme.etirer(self.liste, 1)
+        set_accessible_name(self.liste, "Critères et contrôles")
+        s.Add(self.liste, 2, wx.EXPAND | wx.ALL, 8)
 
-        s.Add(wx.StaticText(self, label="Déta&il :"), 0, wx.LEFT, 6)
+        s.Add(wx.StaticText(self, label="Déta&il :"), 0, wx.LEFT, 8)
         self.detail = wx.TextCtrl(
             self, style=wx.TE_MULTILINE | wx.TE_READONLY)
         set_accessible_name(self.detail, "Détail de la ligne choisie")
-        s.Add(self.detail, 1, wx.EXPAND | wx.ALL, 6)
+        s.Add(self.detail, 1, wx.EXPAND | wx.ALL, 8)
 
-        self.bouton = wx.Button(self, label="Entrée")
+        self.bouton = wx.Button(self, label="Donner mon &jugement…")
         self.bouton.Bind(wx.EVT_BUTTON, lambda _e: self._agir())
-        s.Add(self.bouton, 0, wx.ALL, 6)
+        s.Add(self.bouton, 0, wx.ALL, 8)
         self.SetSizer(s)
 
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._agir())
         self._titrer_vues()
-        self.vue.SetSelection(PROBLEMES)
+        self.vue.SetSelection(CRITERES)
         self._montrer_detail(None)
 
     # ----------------------------------------------------------- contenu
     def charger_rapport(self, rapport, validations=None):
         self._resultats = list(getattr(rapport, "resultats", []))
-        # Du plus grave au moins grave ; les certitudes d'abord.
-        self._problemes = sorted(
-            rapport.problemes,
-            key=lambda p: (p.categorie != ERREUR, p.priorite))
         self._criteres = grille.evaluer(rapport, validations) \
             if self._resultats else []
         if not self._resultats:
             self.resume.SetLabel("Ouvrez un PDF pour lancer l'analyse.")
-            self.couverture.SetLabel("")
         else:
-            certaines = sum(1 for p in self._problemes
-                            if p.categorie == ERREUR)
-            nb = len(self._problemes)
             self.resume.SetLabel(
-                f"{nb} problème(s) à traiter ({certaines} erreur(s) "
-                f"certaine(s), {nb - certaines} à vérifier)." if nb else
-                "Aucun problème détecté par les contrôles effectués.")
-            self.couverture.SetLabel(
                 grille.couverture(rapport, self._criteres).phrase)
         self._titrer_vues()
         self._remplir(garder=True)
         self.Layout()
 
+    @property
+    def a_juger(self) -> int:
+        return sum(1 for c in self._criteres if c.a_juger)
+
     def _titrer_vues(self):
-        a_juger = sum(1 for c in self._criteres if c.a_juger)
         for i, texte in enumerate((
-                f"Problèmes à traiter ({len(self._problemes)})",
-                f"Critères à juger ({a_juger} sur {len(self._criteres)})",
+                f"Critères à juger ({self.a_juger} sur {len(self._criteres)})",
                 f"Tous les contrôles automatiques ({len(self._resultats)})")):
             if self.vue.GetString(i) != texte:
                 choisi = self.vue.GetSelection()
@@ -117,10 +106,8 @@ class AuditPanel(wx.Panel):
             # Ce qui reste à faire d'abord, puis le reste dans l'ordre.
             self._entrees = sorted(self._criteres,
                                    key=lambda c: not c.a_juger)
-        elif vue == TOUT:
-            self._entrees = list(self._resultats)
         else:
-            self._entrees = list(self._problemes)
+            self._entrees = list(self._resultats)
         self.liste.Freeze()
         self.liste.DeleteAllItems()
         for i, entree in enumerate(self._entrees):
@@ -158,57 +145,35 @@ class AuditPanel(wx.Panel):
         if isinstance(x, grille.Ligne):
             return (x.etat.capitalize(), f"{x.id} : {x.texte}", x.theme,
                     x.references)
-        if isinstance(x, regles.Resultat):
-            return (x.etat.capitalize(), x.regle.titre,
-                    x.raison or (f"{len(x.constats)} constat(s)"
-                                 if x.constats else ""),
-                    f"{x.regle.id}, {x.regle.references}")
-        etat = "Erreur certaine" if x.categorie == ERREUR else "À vérifier"
-        extrait = x.texte[:40] + ("…" if len(x.texte) > 40 else "")
-        element = " — ".join(b for b in (
-            f"Page {x.page + 1}" if x.page is not None else "", x.role,
-            extrait) if b)
-        return etat, x.description, element, x.critere
+        return (x.etat.capitalize(), x.regle.titre,
+                x.raison or (f"{len(x.constats)} constat(s)"
+                             if x.constats else ""),
+                f"{x.regle.id}, {x.regle.references}")
 
     def _montrer_detail(self, x):
         self.bouton.Enable(x is not None and self._action(x) is not None)
         if x is None:
             self.detail.SetValue("")
-            self.bouton.SetLabel("Aller à l'élément")
             return
-        action = self._action(x)
-        self.bouton.SetLabel({"juger": "Donner mon &jugement…",
-                              }.get(action, "Aller à l'élémen&t"))
-        self.bouton.SetSize(self.bouton.GetBestSize())
         lignes = [t for t in self._colonnes(x) if t]
         if isinstance(x, grille.Ligne):
             if x.raison:
                 lignes.append(f"Justification : {x.raison}")
             if x.jugement.get("commentaire"):
                 lignes.append(f"Commentaire : {x.jugement['commentaire']}")
-        elif isinstance(x, regles.Resultat):
+        else:
             lignes += [c.description for c in x.constats[:20]]
             if x.regle.correction and x.constats:
                 lignes.append(f"Correction : {x.regle.correction}")
-        else:
-            lignes.append(f"Priorité : {regles.PRIORITES[x.priorite]}")
-            if x.correction:
-                lignes.append(f"Correction : {x.correction}")
-            lignes.append(f"Source : {x.source}, règle {x.regle}")
         self.detail.SetValue("\n".join(lignes))
 
     # ----------------------------------------------------------- actions
     @staticmethod
     def _action(x):
-        """Ce que fait Entrée : "juger", "aller", ou rien."""
-        if isinstance(x, grille.Ligne):
-            prouve = x.raison.startswith("défaut prouvé")
-            return None if prouve else "juger"
-        if isinstance(x, regles.Resultat):
-            return None
-        if x._noeud is not None:
-            return "aller"
-        return None if x.categorie == ERREUR else "juger"
+        """Ce que fait Entrée : "juger", ou rien."""
+        prouve = not isinstance(x, grille.Ligne) \
+            or x.raison.startswith("défaut prouvé")
+        return None if prouve else "juger"
 
     def _sur_selection(self, event):
         i = event.GetIndex()
@@ -219,14 +184,8 @@ class AuditPanel(wx.Panel):
         x = self._choisi()
         if x is None:
             return
-        action = self._action(x)
-        if action == "aller" and self._on_aller_au_noeud:
-            self._on_aller_au_noeud(x._noeud)
-        elif action == "juger" and self._on_juger:
-            if isinstance(x, grille.Ligne):
-                self._on_juger(x.cle, f"{x.id} : {x.texte}", x.raison)
-            else:
-                self._on_juger(f"regle:{x.regle}", x.description, "")
+        if self._action(x) and self._on_juger:
+            self._on_juger(x.cle, f"{x.id} : {x.texte}", x.raison)
         else:
             # Rien à ouvrir : la correction est dans le détail.
             self.detail.SetFocus()
@@ -235,4 +194,4 @@ class AuditPanel(wx.Panel):
         self.liste.SetFocus()
         if self._entrees:
             self._choisir(self.liste.GetFirstSelected())
-        indiquer("Résultats de l'audit")
+        indiquer("Critères à juger")

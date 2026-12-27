@@ -188,20 +188,22 @@ def _choisir_vue(panneau, vue):
     panneau._remplir()
 
 
-def test_audit_trois_vues(fenetre, tmp_path):
+def test_criteres_et_controles(fenetre, tmp_path):
     from tagwright.ui import audit_panel as ap
     panneau = fenetre.audit_panel
     assert panneau.liste.GetItemCount() == 0
     _ouvrir(fenetre, tmp_path / "a.pdf")
-    assert "1 " not in panneau.vue.GetString(ap.PROBLEMES)[:2]
-    assert panneau.liste.GetItemText(0) == "Erreur certaine"
-    assert "n'est pas balisé" in panneau.detail.GetValue()
-    assert "Correction" in panneau.detail.GetValue()
+    assert panneau.vue.GetSelection() == ap.CRITERES
+    assert panneau.liste.GetItemCount() == 47
     _choisir_vue(panneau, ap.TOUT)
     from tagwright.core import regles
     assert panneau.liste.GetItemCount() == len(regles.REGLES)
-    _choisir_vue(panneau, ap.CRITERES)
-    assert panneau.liste.GetItemCount() == 47
+    # Le contrôle en échec dit pourquoi, et comment le corriger.
+    rang = [r.regle.id for r in panneau._entrees].index("DOC-01")
+    panneau._choisir(rang)
+    assert "n'est pas balisé" in panneau.detail.GetValue()
+    assert "Correction" in panneau.detail.GetValue()
+    assert not panneau.bouton.IsEnabled()
 
 
 def test_juger_un_critere(fenetre, tmp_path, monkeypatch):

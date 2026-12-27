@@ -1,23 +1,29 @@
 """
 Fenêtre principale de TagWright.
 
-Onglets Métadonnées, Structure, Audit et Validation PDF/UA. Les opérations qui
+Une liste de vues à gauche, la vue choisie à droite (vues.py). Les opérations qui
 touchent au contenu des pages passent par _executer (contrôle du texte et du
 rendu) ; les petites éditions par _editer. Toutes sont annulables.
 """
 
 import os
+from pathlib import Path
+
 import wx
 
 from .. import __version__
 from ..core.document import Document, DocumentError
-from ..core import reglages
-from ..core.structure import lire_structure
+from ..core import contraste, reglages
+from ..core.regles import BLOQUANT
+from ..core.structure import ERREUR, lire_structure
 from .tag_tree_panel import TagTreePanel
 from .properties_panel import PropertiesPanel
-from .metadata_panel import MetadataPanel
+from .document_panel import DocumentPanel
+from .livrer_panel import LivrerPanel
 from .actions_corriger import ActionsCorriger
+from . import accueil_panel, theme
 from .audit_panel import AuditPanel
+from .contrastes_dialog import ContrastesPanel
 from .corriger_panel import CorrigerPanel
 from .verapdf_panel import VeraPDFPanel
 from .a11y import announce, indiquer
@@ -25,12 +31,9 @@ from .apercu_panel import ApercuPanel
 from .attente import executer_avec_attente
 from .corrections import Corrections
 from .lecture_panel import LecturePanel
+from .vues import (
+    COULEURS, CORRIGER, DOCUMENT, JUGER, LECTURE, LIVRER, STRUCTURE, Vues)
 
-ID_FOCUS_META = wx.NewIdRef()
-ID_FOCUS_ARBRE = wx.NewIdRef()
-ID_FOCUS_AUDIT = wx.NewIdRef()
-ID_FOCUS_CORRIGER = wx.NewIdRef()
-ID_FOCUS_VERAPDF = wx.NewIdRef()
 ID_ENREGISTRER_SOUS = wx.NewIdRef()
 ID_ECRASER = wx.NewIdRef()
 ID_ANALYSER = wx.NewIdRef()
@@ -44,13 +47,36 @@ ID_FIGURE_SUIVANTE = wx.NewIdRef()
 ID_FOCUS_ALT = wx.NewIdRef()
 ID_ANNULER = wx.NewIdRef()
 ID_RETABLIR = wx.NewIdRef()
-ID_FOCUS_LECTURE = wx.NewIdRef()
 ID_APERCU = wx.NewIdRef()
 ID_PARCOURS = wx.NewIdRef()
 ID_LIENS = wx.NewIdRef()
 ID_LISTES = wx.NewIdRef()
 ID_SIGNETS = wx.NewIdRef()
 ID_CONTRASTES = wx.NewIdRef()
+ID_DOSSIER = wx.NewIdRef()
+ID_ZONE_SUIVANTE = wx.NewIdRef()
+ID_ZONE_PRECEDENTE = wx.NewIdRef()
+
+# Vue, libellé du menu, touche de fonction gardée des versions précédentes.
+VUES = (
+    (DOCUMENT, "&Document", wx.WXK_F5), (CORRIGER, "À &corriger", wx.WXK_F3),
+    (JUGER, "À &juger", wx.WXK_F8), (STRUCTURE, "&Structure", None),
+    (LECTURE, "&Lecture", wx.WXK_F7), (COULEURS, "C&ouleurs", None),
+    (LIVRER, "Li&vrer", wx.WXK_F9))
+
+
+class _Depot(wx.FileDropTarget):
+    """Un PDF déposé dans la fenêtre s'ouvre."""
+
+    def __init__(self, ouvrir):
+        super().__init__()
+        self._ouvrir = ouvrir
+
+    def OnDropFiles(self, x, y, fichiers):
+        pdf = next((f for f in fichiers if f.lower().endswith(".pdf")), None)
+        if pdf is not None:
+            wx.CallAfter(self._ouvrir, pdf)
+        return pdf is not None
 
 
 class MainFrame(wx.Frame):
@@ -59,7 +85,7 @@ class MainFrame(wx.Frame):
         super().__init__(
             None,
             title="TagWright — éditeur de PDF accessible",
-            size=(1100, 760),
+            size=(1280, 820),
         )
         self.doc = Document()
         self.doc.validations.auditeur = reglages.lire("auditeur", "") or ""
@@ -68,6 +94,7 @@ class MainFrame(wx.Frame):
         self._lecture_a_jour = False
         self.corrections = Corrections(self)
 
+        self._ids_vues = {rang: wx.NewIdRef() for rang, _, _ in VUES}
         self._construire_menus()
         self._construire_corps()
         self._construire_raccourcis()
@@ -77,17 +104,18 @@ class MainFrame(wx.Frame):
         self.SetStatusText("Prêt — ouvrez un PDF avec Ctrl+O")
 
         # Adapter la fenêtre à l'écran : sur un portable en 1366×768, une
-        # fenêtre de 1100×760 déborde. On se limite à 90 % de la zone
+        # fenêtre de 1280×820 déborde. On se limite à 90 % de la zone
         # utilisable, sans jamais descendre sous une taille exploitable.
         zone = wx.Display().GetClientArea()
-        largeur = min(1100, int(zone.width * 0.9))
-        hauteur = min(760, int(zone.height * 0.9))
+        largeur = min(1280, int(zone.width * 0.9))
+        hauteur = min(820, int(zone.height * 0.9))
         self.SetSize((max(largeur, 800), max(hauteur, 600)))
         self.SetMinSize((800, 600))
 
         self.Centre()
         self.Bind(wx.EVT_CLOSE, self._sur_fermeture_fenetre)
-        wx.CallAfter(self.notebook.SetFocus)
+        self.SetDropTarget(_Depot(self.ouvrir_chemin))
+        wx.CallAfter(self._focus_de_depart)
 
     # ------------------------------------------------------------------ menus
     def _construire_menus(self):
@@ -95,6 +123,9 @@ class MainFrame(wx.Frame):
 
         menu_fichier = wx.Menu()
         menu_fichier.Append(wx.ID_OPEN, "&Ouvrir un PDF…\tCtrl+O")
+        self._menu_recents = wx.Menu()
+        menu_fichier.AppendSubMenu(self._menu_recents, "Documents &récents")
+        menu_fichier.Append(ID_DOSSIER, "Auditer un &dossier…")
         menu_fichier.AppendSeparator()
         menu_fichier.Append(ID_ENREGISTRER_SOUS,
                             "Enregistrer &sous…\tCtrl+Shift+S")
@@ -143,15 +174,15 @@ class MainFrame(wx.Frame):
         barre.Append(menu_outils, "&Outils")
 
         menu_affichage = wx.Menu()
-        menu_affichage.Append(ID_FOCUS_CORRIGER,
-                              "Aller aux problèmes à &corriger\tF3")
-        menu_affichage.Append(ID_FOCUS_META, "Aller aux &métadonnées\tF5")
-        menu_affichage.Append(ID_FOCUS_ARBRE, "Aller à l'&arbre\tF6")
-        menu_affichage.Append(ID_FOCUS_AUDIT, "Aller à l'a&udit\tF8")
-        menu_affichage.Append(ID_FOCUS_VERAPDF,
-                              "Aller à la &validation PDF/UA\tF9")
-        menu_affichage.Append(ID_FOCUS_LECTURE,
-                              "Aller à l'&ordre de lecture\tF7")
+        for i, (rang, libelle, _) in enumerate(VUES, start=1):
+            menu_affichage.Append(self._ids_vues[rang],
+                                  f"{libelle}\tCtrl+{i}")
+            self.Bind(wx.EVT_MENU, lambda _e, v=rang: self.aller(v),
+                      id=self._ids_vues[rang])
+        menu_affichage.AppendSeparator()
+        menu_affichage.Append(ID_ZONE_SUIVANTE, "&Zone suivante\tF6")
+        menu_affichage.Append(ID_ZONE_PRECEDENTE,
+                              "Zone p&récédente\tShift+F6")
         menu_affichage.AppendSeparator()
         self._item_apercu = menu_affichage.AppendCheckItem(
             ID_APERCU, "Afficher l'a&perçu de la page")
@@ -185,20 +216,17 @@ class MainFrame(wx.Frame):
                   id=ID_RAPPORT_AUDIT)
         self.Bind(wx.EVT_MENU, self._sur_figure_suivante, id=ID_FIGURE_SUIVANTE)
         self.Bind(wx.EVT_MENU, self._sur_focus_alt, id=ID_FOCUS_ALT)
-        self.Bind(wx.EVT_MENU, self._sur_focus_meta, id=ID_FOCUS_META)
-        self.Bind(wx.EVT_MENU, self._sur_focus_arbre, id=ID_FOCUS_ARBRE)
-        self.Bind(wx.EVT_MENU, self._sur_focus_audit, id=ID_FOCUS_AUDIT)
-        self.Bind(wx.EVT_MENU, self._sur_focus_verapdf, id=ID_FOCUS_VERAPDF)
         self.Bind(wx.EVT_MENU, self._sur_apropos, id=wx.ID_ABOUT)
-        self.Bind(wx.EVT_MENU, self._sur_focus_lecture, id=ID_FOCUS_LECTURE)
         self.Bind(wx.EVT_MENU, self._sur_apercu, id=ID_APERCU)
         for identifiant, action in (
-                (ID_FOCUS_CORRIGER, self._aller_a_corriger),
+                (ID_DOSSIER, self._auditer_dossier),
+                (ID_ZONE_SUIVANTE, lambda: self.vues.zone_suivante(1)),
+                (ID_ZONE_PRECEDENTE, lambda: self.vues.zone_suivante(-1)),
                 (ID_PARCOURS, self.corrections.parcours),
                 (ID_LISTES, self.corrections.detecter_listes),
                 (ID_LIENS, self.corrections.liens),
                 (ID_SIGNETS, self.corrections.signets),
-                (ID_CONTRASTES, self.corrections.contrastes)):
+                (ID_CONTRASTES, self._voir_couleurs)):
             self.Bind(wx.EVT_MENU, lambda _e, a=action: a(), id=identifiant)
 
     def _menu_structure(self, raccourcis=True):
@@ -240,23 +268,77 @@ class MainFrame(wx.Frame):
 
     # ------------------------------------------------------------------- corps
     def _construire_corps(self):
-        self.notebook = wx.Notebook(self)
+        self.vues = v = Vues(self, self._creer_accueil, self._sur_vue)
 
-        # Onglet 1 : Métadonnées
-        self.metadata_panel = MetadataPanel(
-            self.notebook, on_modifie=self._marquer_modifie
-        )
-        self.notebook.AddPage(self.metadata_panel, "Métadonnées")
+        self.document_panel = DocumentPanel(
+            v.livre, self._marquer_modifie, self.corrections.parcours)
+        self.metadata_panel = self.document_panel.metadonnees
+        v.AddPage(self.document_panel, "Document",
+                  "Où en est ce document, et quoi faire ensuite.", (
+                      (self.document_panel, self.document_panel.focus_action),
+                  ))
 
-        # Onglet 2 : Structure (arbre réel + propriétés)
-        page_structure = wx.Panel(self.notebook)
-        splitter = wx.SplitterWindow(page_structure, style=wx.SP_LIVE_UPDATE)
+        self.corriger_panel = c = CorrigerPanel(v.livre, ActionsCorriger(self))
+        v.AddPage(c, "À corriger",
+                  "Entrée va à la correction, Échap revient à la liste.", (
+                      (c.liste, c.focus_liste), (c.droite, c.focus_correction)))
+
+        self.audit_panel = AuditPanel(v.livre, on_juger=self._sur_jugement)
+        v.AddPage(self.audit_panel, "À juger",
+                  "Ce que seule une personne peut dire.", (
+                      (self.audit_panel, self.audit_panel.focus_liste),))
+
+        page = self._creer_structure(v.livre)
+        v.AddPage(page, "Structure",
+                  "L'arbre que parcourt un lecteur d'écran.", (
+                      (self.tree_panel, self.tree_panel.focus_tree),
+                      (self.droite, self.props_panel.focus_premier)))
+
+        self.lecture_panel = LecturePanel(
+            v.livre, on_aller_au_noeud=self._aller_au_noeud)
+        v.AddPage(self.lecture_panel, "Lecture",
+                  "Ce que dit un lecteur d'écran, dans l'ordre. Entrée va à "
+                  "l'élément dans l'arbre.", (
+                      (self.lecture_panel, self.lecture_panel.texte.SetFocus),
+                  ))
+
+        self.couleurs_panel = ContrastesPanel(
+            v.livre, self.corrections.aller_a_la_mesure)
+        v.AddPage(self.couleurs_panel, "Couleurs",
+                  "Le contraste de chaque texte avec son fond.", (
+                      (self.couleurs_panel, self.couleurs_panel.focus_premier),
+                  ))
+
+        self.livrer_panel = LivrerPanel(
+            v.livre, self._creer_verapdf, self._sur_enregistrer_sous,
+            self._sur_rapport_audit)
+        v.AddPage(self.livrer_panel, "Livrer",
+                  "Enregistrer, valider, rendre compte.", (
+                      (self.livrer_panel,
+                       self.livrer_panel.b_enregistrer.SetFocus),))
+        v.habiller()
+        v.ouvert(False)
+
+        if reglages.lire("apercu", True):
+            self._item_apercu.Check(True)
+            self._montrer_apercu(True)
+
+    def _creer_accueil(self, parent):
+        self.accueil = accueil_panel.AccueilPanel(
+            parent, lambda: self._sur_ouvrir(None), self.ouvrir_chemin,
+            self._auditer_dossier, self.corrections.contrastes)
+        return self.accueil
+
+    def _creer_structure(self, parent):
+        page = wx.Panel(parent)
+        splitter = wx.SplitterWindow(page, style=wx.SP_LIVE_UPDATE)
         self.tree_panel = TagTreePanel(
             splitter, on_selection_changed=self._sur_selection_arbre,
             on_menu=self._menu_contextuel,
         )
         self.droite = wx.SplitterWindow(splitter, style=wx.SP_LIVE_UPDATE)
         self.droite.SetMinimumPaneSize(120)
+        self.droite.SetSashGravity(0.6)
         self.apercu = ApercuPanel(self.droite)
         self.apercu.Hide()
         self.props_panel = PropertiesPanel(
@@ -269,22 +351,18 @@ class MainFrame(wx.Frame):
             on_artefact=self._rendre_decoratif,
         )
         self.droite.Initialize(self.props_panel)
-        splitter.SplitVertically(self.tree_panel, self.droite, 540)
+        theme.partager(self.droite, 0.66)
+        splitter.SplitVertically(self.tree_panel, self.droite)
         splitter.SetMinimumPaneSize(220)
+        theme.partager(splitter)
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(splitter, 1, wx.EXPAND)
-        page_structure.SetSizer(s)
-        self.notebook.AddPage(page_structure, "Structure")
+        page.SetSizer(s)
+        return page
 
-        # Onglet 3 : Audit
-        self.audit_panel = AuditPanel(
-            self.notebook, on_aller_au_noeud=self._aller_au_noeud,
-            on_juger=self._sur_jugement)
-        self.notebook.AddPage(self.audit_panel, "Audit")
-
-        # Onglet 4 : Validation PDF/UA (veraPDF)
+    def _creer_verapdf(self, parent):
         self.verapdf_panel = VeraPDFPanel(
-            self.notebook, get_chemin_pdf=self._chemin_pdf_enregistre,
+            parent, get_chemin_pdf=self._chemin_pdf_enregistre,
             on_poser_marqueur=self._poser_marqueur_pdfua,
             get_rapport_structure=lambda: self._rapport,
             on_aller_au_noeud=self._aller_au_noeud,
@@ -292,42 +370,102 @@ class MainFrame(wx.Frame):
             on_validation=self._sur_validation_verapdf,
             verdict_actuel=self._verdict_actuel,
         )
-        self.notebook.AddPage(self.verapdf_panel, "Validation PDF/UA")
+        return self.verapdf_panel
 
-        # Onglet 5 : Ordre de lecture, calculé quand on l'affiche
-        self.lecture_panel = LecturePanel(
-            self.notebook, on_aller_au_noeud=self._aller_au_noeud)
-        self.notebook.AddPage(self.lecture_panel, "Ordre de lecture")
+    # ---------------------------------------------------- aller à une vue
+    def _focus_de_depart(self):
+        if self and self.vues.accueil.IsShown():
+            self.accueil.focus()
 
-        # Onglet 6 : un problème, son emplacement et sa correction ensemble
-        self.corriger_panel = CorrigerPanel(
-            self.notebook, ActionsCorriger(self))
-        self.notebook.AddPage(self.corriger_panel, "À corriger")
-        self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._sur_onglet)
+    def aller(self, vue):
+        """Montre une vue et y place le focus."""
+        if not self.doc.est_ouvert:
+            announce("Aucun PDF ouvert. Ouvrez-en un avec Ctrl+O.")
+            return
+        self.vues.SetSelection(vue)
+        self.vues.entrer()
 
-        if reglages.lire("apercu", False):
-            self._item_apercu.Check(True)
-            self._montrer_apercu(True)
+    def aller_aux_informations(self):
+        self.aller(DOCUMENT)
+        if self.doc.est_ouvert:
+            self.metadata_panel.focus_premier()
+
+    def _voir_couleurs(self):
+        if self.doc.est_ouvert:
+            self.aller(COULEURS)
+        else:
+            self.corrections.contrastes()
+
+    def _sur_vue(self, vue):
+        if vue == LECTURE:
+            self._charger_lecture()
+
+    # ------------------------------------------------- ce qu'il reste à faire
+    def _conseil(self):
+        """(phrase, bouton, action) : ce qui est le plus utile maintenant."""
+        nb = len(self._rapport.problemes)
+        a_juger = self.audit_panel.a_juger
+        if not self._rapport.est_balise:
+            return ("Ce document n'est pas balisé : un lecteur d'écran n'y "
+                    "trouve ni titres, ni images, ni tableaux.",
+                    "Créer le balisage…",
+                    lambda: self._sur_creer_balisage(None))
+        if nb:
+            return ("Chaque problème se corrige sur place, du plus grave au "
+                    "moins grave.",
+                    f"Corriger les {nb} problèmes" if nb > 1
+                    else "Corriger le dernier problème",
+                    lambda: self.aller(CORRIGER))
+        if a_juger:
+            return ("Plus rien à corriger parmi les contrôles effectués. Le "
+                    "reste demande votre avis.",
+                    f"Juger {a_juger} critère{'s' if a_juger > 1 else ''}",
+                    lambda: self.aller(JUGER))
+        if self._modifie:
+            return ("Tout est corrigé et jugé. Votre travail n'est pas "
+                    "encore enregistré.", "Enregistrer sous…",
+                    lambda: self._sur_enregistrer_sous(None))
+        return ("Tout est corrigé, jugé et enregistré.",
+                "Valider et livrer", lambda: self.aller(LIVRER))
+
+    def _maj_vues(self):
+        """Le document, ce qu'il reste à faire, et la suite conseillée."""
+        if not self.doc.est_ouvert or self._rapport is None:
+            return
+        problemes = self._rapport.problemes
+        bloquants = sum(p.categorie == ERREUR and p.priorite == BLOQUANT
+                        for p in problemes)
+        a_juger = self.audit_panel.a_juger
+        mesures = [m for m in getattr(self._rapport.contrastes, "mesures", ())
+                   if m.lisible]
+        faibles = sum(not p.pire.suffisant for p in contraste.paires(mesures))
+        verdict = self._verdict_actuel()
+        sauve = "Modifications non enregistrées" if self._modifie \
+            else "Enregistré"
+        self.vues.compter(CORRIGER, len(problemes))
+        self.vues.compter(JUGER, a_juger)
+        self.vues.compter(COULEURS, faibles)
+        self.vues.presenter(self.doc.nom_fichier, sauve)
+        self.livrer_panel.etat.SetLabel(sauve + ".")
+        pages = self.doc.nombre_pages
+        self.document_panel.presenter(*self._conseil(), "\n".join((
+            f"{pages} page{'s' if pages > 1 else ''}, "
+            f"{'balisé' if self._rapport.est_balise else 'non balisé'}.",
+            f"{_a_traiter(len(problemes))}, dont {bloquants} "
+            f"bloquant{'s' if bloquants > 1 else ''}." if problemes else
+            "Aucun problème parmi les contrôles effectués.",
+            f"{a_juger} critère{'s' if a_juger > 1 else ''} à juger.",
+            "veraPDF : " + (
+                "pas de verdict pour cette version." if verdict is None else
+                "conforme PDF/UA." if verdict.conforme else
+                "non conforme PDF/UA."),
+            sauve + ".")))
 
     # ------------------------------------------------- lecture et aperçu
-    def _sur_onglet(self, event):
-        if event.GetSelection() == 4:
-            self._charger_lecture()
-        event.Skip()
-
     def _charger_lecture(self):
         if not self._lecture_a_jour:
             self.lecture_panel.charger(self.corrections.lignes_de_lecture())
             self._lecture_a_jour = True
-
-    def _aller_a_corriger(self):
-        self.notebook.SetSelection(5)
-        self.corriger_panel.focus_liste()
-
-    def _sur_focus_lecture(self, event):
-        self.notebook.SetSelection(4)
-        self._charger_lecture()
-        self.lecture_panel.texte.SetFocus()
 
     def _sur_apercu(self, event):
         reglages.ecrire("apercu", event.IsChecked())
@@ -339,7 +477,7 @@ class MainFrame(wx.Frame):
         if montrer:
             self.droite.SplitHorizontally(
                 self.props_panel, self.apercu,
-                self.droite.GetClientSize().height // 2)
+                self.droite.GetClientSize().height * 2 // 3)
             self._situer(self.props_panel._noeud)
         else:
             self.droite.Unsplit(self.apercu)
@@ -351,14 +489,13 @@ class MainFrame(wx.Frame):
     # -------------------------------------------------------------- raccourcis
     def _construire_raccourcis(self):
         entrees = [
+            *(wx.AcceleratorEntry(wx.ACCEL_NORMAL, touche,
+                                  self._ids_vues[vue])
+              for vue, _, touche in VUES if touche is not None),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('O'), wx.ID_OPEN),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('S'), ID_ECRASER),
             wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord('S'),
                                 ID_ENREGISTRER_SOUS),
-            wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F5, ID_FOCUS_META),
-            wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F6, ID_FOCUS_ARBRE),
-            wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F8, ID_FOCUS_AUDIT),
-            wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F9, ID_FOCUS_VERAPDF),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('R'), ID_ANALYSER),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('G'), ID_FIGURE_SUIVANTE),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord('E'), ID_FOCUS_ALT),
@@ -387,6 +524,14 @@ class MainFrame(wx.Frame):
             if dlg.ShowModal() == wx.ID_CANCEL:
                 return
             chemin = dlg.GetPath()
+        self._charger_pdf(chemin)
+
+    def ouvrir_chemin(self, chemin):
+        """Un document récent, ou déposé dans la fenêtre."""
+        if self._verifier_modifs_avant_action():
+            self._charger_pdf(chemin)
+
+    def _charger_pdf(self, chemin):
         try:
             self.doc.ouvrir(chemin)
         except DocumentError as e:
@@ -402,16 +547,16 @@ class MainFrame(wx.Frame):
 
         self._modifie = False
         self._maj_titre_fenetre()
-        self.notebook.SetSelection(1)  # on montre la Structure
-        wx.CallAfter(self.tree_panel.focus_tree)
+        accueil_panel.retenir(chemin)
+        self.vues.SetSelection(DOCUMENT)
+        wx.CallAfter(self.document_panel.focus_action)
 
         nb = len(self._rapport.a_traiter) if self._rapport else 0
         self.SetStatusText(
             f"Ouvert : {self.doc.nom_fichier} — "
             f"{self.doc.nombre_pages} page(s) — {nb} problème(s) à traiter"
         )
-        announce(f"PDF ouvert. {_a_traiter(nb)}."
-                 + (" F3 pour les corriger." if nb else ""))
+        wx.CallAfter(announce, f"PDF ouvert. {_a_traiter(nb)}.")
         if self.doc.validations.fichier_modifie:
             wx.MessageBox(
                 "Ce PDF a changé depuis vos derniers jugements. Ils sont "
@@ -441,13 +586,16 @@ class MainFrame(wx.Frame):
             self._verdict_actuel(), contrastes)
         self.tree_panel.charger_rapport(self._rapport)
         self.apercu.ouvrir(self.doc.chemin)
+        self.couleurs_panel.charger(getattr(contrastes, "mesures", ()))
         self._charger_audit()
-        if self.notebook.GetSelection() == 4:
+        self.vues.ouvert(True)
+        if self.vues.GetSelection() == LECTURE:
             self._charger_lecture()
 
     def _charger_audit(self):
         self.audit_panel.charger_rapport(self._rapport, self.doc.validations)
         self.corriger_panel.charger(self._rapport.problemes, self.doc.chemin)
+        self._maj_vues()
 
     def _verdict_actuel(self):
         """Le verdict veraPDF s'il vaut pour l'état actuel, sinon None."""
@@ -706,15 +854,15 @@ class MainFrame(wx.Frame):
         signales = self.corriger_panel.places()
         metadonnees = self.doc.lire_metadonnees()
         libelle = self.doc.annuler() if annuler else self.doc.retablir()
-        # L'onglet Métadonnées est écrit à l'enregistrement : sans cela, il
+        # La vue Document est écrite à l'enregistrement : sans cela, elle
         # remettrait ce qu'on vient d'annuler.
         self.metadata_panel.reporter(metadonnees,
                                      self.doc.lire_metadonnees())
         self._marquer_modifie()
         self._recharger_structure()
-        if self.notebook.GetSelection() == 5:
+        if self.vues.GetSelection() == CORRIGER:
             self.corriger_panel.montrer_retour(signales)
-        if self.notebook.GetSelection() == 1:
+        if self.vues.GetSelection() == STRUCTURE:
             self._selectionner_chemin(noeud._chemin if noeud else "")
         message = f"{'Annulé' if annuler else 'Rétabli'} : {libelle}"
         self.SetStatusText(message)
@@ -725,6 +873,9 @@ class MainFrame(wx.Frame):
         return champ.CanUndo() if annuler else champ.CanRedo()
 
     def _sur_ouverture_menu(self, event):
+        if event.GetMenu() is self._menu_recents \
+                or event.GetMenu() == self.GetMenuBar().GetMenu(0):
+            self._maj_recents()
         for item, mot, libelle in (
                 (self._item_annuler, "&Annuler", self.doc.libelle_annuler),
                 (self._item_retablir, "&Rétablir", self.doc.libelle_retablir)):
@@ -732,6 +883,49 @@ class MainFrame(wx.Frame):
             detail = f" : {libelle}" if libelle else ""
             item.SetItemLabel(f"{mot}{detail}\t{touche}")
         event.Skip()
+
+    def _maj_recents(self):
+        menu = self._menu_recents
+        for item in list(menu.GetMenuItems()):
+            menu.Delete(item)
+        chemins = accueil_panel.recents()
+        for i, chemin in enumerate(chemins, start=1):
+            nom = os.path.basename(chemin).replace("&", "&&")
+            item = menu.Append(wx.ID_ANY, f"&{i} {nom}")
+            self.Bind(wx.EVT_MENU,
+                      lambda _e, c=chemin: self.ouvrir_chemin(c), item)
+        if not chemins:
+            menu.Append(wx.ID_ANY, "Aucun document récent").Enable(False)
+
+    def _auditer_dossier(self):
+        """Audite tous les PDF d'un dossier et écrit un rapport pour chacun."""
+        from .. import lots
+        with wx.DirDialog(self, "Dossier contenant les PDF à auditer",
+                          style=wx.DD_DIR_MUST_EXIST) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            source = dlg.GetPath()
+        with wx.DirDialog(self, "Dossier où écrire les rapports",
+                          style=wx.DD_DEFAULT_STYLE) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            sortie = dlg.GetPath()
+        try:
+            donnees = executer_avec_attente(
+                self, "Audit des documents du dossier…",
+                lambda: lots.auditer([source], sortie))
+        except (lots.LotError, OSError) as e:
+            wx.MessageBox(str(e), "Audit impossible", wx.OK | wx.ICON_ERROR)
+            return
+        r = donnees["resume"]
+        index = os.path.join(sortie, "index.html")
+        if wx.MessageBox(
+                f"{r['documents']} document(s) audité(s) : "
+                f"{r['avec_erreurs']} avec des erreurs certaines, "
+                f"{r['echecs']} en échec.\n\nOuvrir le tableau de bord dans "
+                "le navigateur ?", "Audit terminé",
+                wx.YES_NO | wx.ICON_INFORMATION) == wx.YES:
+            wx.LaunchDefaultBrowser(Path(index).as_uri())
 
     def _numeros_verapdf_fiables(self):
         from ..core.verapdf import verdict_a_jour
@@ -756,7 +950,7 @@ class MainFrame(wx.Frame):
                 "Toutes les images et tous les tracés que TagWright sait lire "
                 "sont déjà balisés ou déclarés décoratifs.\n\n"
                 "Pour rendre décorative une image déjà balisée, sélectionnez-"
-                "la dans l'onglet Structure.",
+                "la dans la vue Structure.",
                 "Rien à décider", wx.OK | wx.ICON_INFORMATION)
 
     def _qualifier_graphiques(self) -> bool:
@@ -808,7 +1002,7 @@ class MainFrame(wx.Frame):
             wx.MessageBox(
                 f"Ce document est déjà balisé : {etat['nb_elements']} "
                 f"élément(s), dont {etat['nb_titres']} titre(s).\n\n"
-                "Pour l'améliorer, utilisez l'onglet Structure et l'audit.",
+                "Pour l'améliorer, utilisez la vue Structure et l'audit.",
                 "Document déjà balisé", wx.OK | wx.ICON_INFORMATION)
             return
 
@@ -870,7 +1064,7 @@ class MainFrame(wx.Frame):
                 "Aucun titre n'a pu être détecté. Le document utilise "
                 "peut-être une taille de police uniforme, auquel cas la "
                 "détection automatique ne peut rien déduire.\n\n"
-                "Vous pouvez définir les titres manuellement dans l'onglet "
+                "Vous pouvez définir les titres manuellement dans la vue "
                 "Structure.",
                 "Aucun titre détecté", wx.OK | wx.ICON_INFORMATION,
             )
@@ -952,12 +1146,12 @@ class MainFrame(wx.Frame):
         self._analyser_et_charger()
         nb = len(self._rapport.a_traiter)
         self.SetStatusText(f"Analyse terminée : {nb} problème(s) à traiter.")
-        self.notebook.SetSelection(2)
-        wx.CallAfter(self.audit_panel.focus_liste)
+        self.aller(CORRIGER)
+        announce(f"Analyse terminée. {_a_traiter(nb)}.")
 
     def _aller_au_noeud(self, noeud):
         """Depuis l'audit : bascule sur la Structure et sélectionne le nœud."""
-        self.notebook.SetSelection(1)
+        self.vues.SetSelection(STRUCTURE)
         wx.CallAfter(self.tree_panel.selectionner_noeud, noeud)
 
     def _poser_marqueur_pdfua(self):
@@ -1022,7 +1216,7 @@ class MainFrame(wx.Frame):
         announce(f"Appliqué. {_a_traiter(nb)}.")
 
     def _apres_edition(self, noeud):
-        """Refait l'audit et met à jour tous les onglets, sans rien dire."""
+        """Refait l'audit et met à jour toutes les vues, sans rien dire."""
         self._marquer_modifie()
         # TOUT l'arbre : changer le rôle d'un titre peut modifier les problèmes
         # des titres voisins.
@@ -1037,7 +1231,7 @@ class MainFrame(wx.Frame):
         if not self.doc.est_ouvert:
             self._dire_aucun_doc()
             return
-        self.notebook.SetSelection(1)
+        self.vues.SetSelection(STRUCTURE)
         trouve = self.tree_panel.aller_figure_suivante_sans_alt()
         if trouve:
             indiquer("Figure sans texte alternatif. "
@@ -1047,7 +1241,10 @@ class MainFrame(wx.Frame):
             self.SetStatusText("Aucune figure sans texte alternatif restante.")
 
     def _sur_focus_alt(self, event):
-        self.notebook.SetSelection(1)
+        if not self.doc.est_ouvert:
+            self._dire_aucun_doc()
+            return
+        self.vues.SetSelection(STRUCTURE)
         if not self.props_panel.focus_alt():
             announce("Le texte alternatif ne concerne que les images. "
                      "Ctrl+G va à la prochaine image à décrire.")
@@ -1122,31 +1319,14 @@ class MainFrame(wx.Frame):
         self._modifie = False
         self._lecture_a_jour = False
         self.lecture_panel.charger([])
+        self.couleurs_panel.charger(())
+        self.accueil.actualiser()
+        self.vues.ouvert(False)
+        self.accueil.focus()
         self.apercu.ouvrir(None)
         self.props_panel.afficher(None)
         self._maj_titre_fenetre()
         self.SetStatusText("PDF fermé.")
-
-    def _sur_focus_meta(self, event):
-        self.notebook.SetSelection(0)
-        if self.doc.est_ouvert:
-            self.metadata_panel.focus_premier()
-            indiquer("Métadonnées du document")
-        else:
-            announce("Aucun PDF ouvert. Ouvrez-en un avec Ctrl+O.")
-
-    def _sur_focus_arbre(self, event):
-        self.notebook.SetSelection(1)
-        self.tree_panel.focus_tree()
-
-    def _sur_focus_audit(self, event):
-        self.notebook.SetSelection(2)
-        self.audit_panel.focus_liste()
-
-    def _sur_focus_verapdf(self, event):
-        self.notebook.SetSelection(3)
-        self.verapdf_panel.focus_bouton()
-        indiquer("Validation PDF/UA avec veraPDF")
 
     def _sur_apropos(self, event):
         wx.MessageBox(
@@ -1204,6 +1384,7 @@ class MainFrame(wx.Frame):
             self.SetTitle(f"{self.doc.nom_fichier}{marque} — {base}")
         else:
             self.SetTitle(base)
+        self._maj_vues()
 
     def _dire_avertissements(self, avertissements):
         if avertissements:
@@ -1224,6 +1405,7 @@ class _RapportVide:
     est_balise = False
     racine = None
     problemes = []
+    contrastes = None
     inventaire = {}
     erreurs = []
     a_verifier = []

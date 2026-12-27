@@ -10,6 +10,7 @@ n'est ouvert, et il prévient quand une valeur a changé (pour le suivi
 """
 
 import wx
+from . import theme
 from .a11y import set_accessible_name
 
 # Quelques codes de langue fréquents, proposés en saisie assistée.
@@ -29,11 +30,8 @@ class MetadataPanel(wx.Panel):
 
         sizer = wx.BoxSizer(wx.VERTICAL)
 
-        titre = wx.StaticText(self, label="Métadonnées du document")
-        f = titre.GetFont()
-        f.MakeBold()
-        titre.SetFont(f)
-        sizer.Add(titre, 0, wx.ALL, 6)
+        sizer.Add(theme.soustitre(self, "Informations du document"), 0,
+                  wx.EXPAND | wx.ALL, 8)
 
         grille = wx.FlexGridSizer(cols=2, vgap=10, hgap=8)
         grille.AddGrowableCol(1, 1)
@@ -72,7 +70,7 @@ class MetadataPanel(wx.Panel):
             grille, "&Mots-clés :", "Mots-clés, séparés par des virgules",
         )
 
-        sizer.Add(grille, 0, wx.EXPAND | wx.ALL, 6)
+        sizer.Add(grille, 0, wx.EXPAND | wx.ALL, 8)
 
         # --- Case DisplayDocTitle ---
         self.case_afficher_titre = wx.CheckBox(
@@ -85,7 +83,7 @@ class MetadataPanel(wx.Panel):
             "Recommandé pour l'accessibilité.",
         )
         self.case_afficher_titre.Bind(wx.EVT_CHECKBOX, self._signaler_modif)
-        sizer.Add(self.case_afficher_titre, 0, wx.ALL, 6)
+        sizer.Add(self.case_afficher_titre, 0, wx.ALL, 8)
 
         self.SetSizer(sizer)
         self.activer(False)

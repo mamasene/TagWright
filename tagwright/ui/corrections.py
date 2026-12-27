@@ -13,6 +13,7 @@ from ..core import (
 from ..core.structure import trouver_noeud_par_objgen
 from .a11y import announce
 from .attente import executer_avec_attente
+from .vues import JUGER, LECTURE, LIVRER
 
 
 class Corrections:
@@ -48,7 +49,7 @@ class Corrections:
         noeud = self.f.tree_panel.noeud_choisi()
         if noeud is None or noeud._objgen is None:
             self._dire("Choisissez d'abord un élément dans l'arbre de "
-                       "l'onglet Structure (F6).", "Aucun élément choisi")
+                       "la vue Structure (Ctrl+4).", "Aucun élément choisi")
             return None
         return noeud
 
@@ -360,11 +361,11 @@ class Corrections:
             "signets": self.signets,
             "enregistrer": lambda: f._sur_enregistrer_sous(None)}
         ailleurs = {
-            "metadonnees": lambda: f._sur_focus_meta(None),
+            "metadonnees": f.aller_aux_informations,
             "images": self._etape_images,
             "titres": self._etape_titres,
-            "lecture": lambda: f._sur_focus_lecture(None),
-            "verapdf": lambda: f._sur_focus_verapdf(None),
+            "lecture": lambda: f.aller(LECTURE),
+            "verapdf": lambda: f.aller(LIVRER),
             "criteres": self._etape_criteres}
         courante = None
         while True:
@@ -401,6 +402,9 @@ class Corrections:
             if dlg.ShowModal() != wx.ID_OK or dlg.choisie is None:
                 return
             m = dlg.choisie
+        self.aller_a_la_mesure(m)
+
+    def aller_a_la_mesure(self, m):
         noeud = self._noeud_de(m)
         if noeud is not None:
             self.f._aller_au_noeud(noeud)
@@ -430,10 +434,10 @@ class Corrections:
         if fautes:
             self.f._aller_au_noeud(fautes[0]._noeud)
         else:
-            self.f._sur_focus_lecture(None)
+            self.f.aller(LECTURE)
 
     def _etape_criteres(self):
         from .audit_panel import CRITERES
         self.f.audit_panel.vue.SetSelection(CRITERES)
         self.f.audit_panel._remplir()
-        self.f._sur_focus_audit(None)
+        self.f.aller(JUGER)

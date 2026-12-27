@@ -10,6 +10,7 @@ marqués pour être repérables au son comme à l'œil.
 """
 
 import wx
+from . import theme
 from .a11y import indiquer, set_accessible_name
 
 
@@ -56,7 +57,7 @@ class TagTreePanel(wx.Panel):
         if not rapport.est_balise:
             self._afficher_message(
                 "Ce PDF N'EST PAS BALISÉ : aucun arbre de structure. "
-                "C'est l'obstacle le plus grave (voir l'onglet Audit). "
+                "C'est l'obstacle le plus grave (voir la vue À corriger). "
                 "Il faudra créer le balisage entièrement."
             )
             return
@@ -84,7 +85,7 @@ class TagTreePanel(wx.Panel):
         self.tree.SetItemData(item, noeud)
         # Mettre en évidence visuellement les nœuds à problème.
         if noeud.a_probleme:
-            self.tree.SetItemTextColour(item, wx.Colour(180, 0, 0))
+            self.tree.SetItemTextColour(item, wx.Colour(theme.ROUGE))
         for e in noeud.enfants:
             self._ajouter(item, e)
 
@@ -208,7 +209,7 @@ class TagTreePanel(wx.Panel):
         item = self._chercher(self.tree.GetRootItem(), noeud)
         if item and item.IsOk():
             self.tree.SetItemText(item, self._texte_noeud(noeud))
-            couleur = wx.Colour(180, 0, 0) if noeud.a_probleme \
+            couleur = wx.Colour(theme.ROUGE) if noeud.a_probleme \
                 else wx.Colour(0, 0, 0)
             self.tree.SetItemTextColour(item, couleur)
 
@@ -240,7 +241,7 @@ class TagTreePanel(wx.Panel):
         noeud = self.tree.GetItemData(item)
         if noeud is not None:
             self.tree.SetItemText(item, self._texte_noeud(noeud))
-            couleur = wx.Colour(180, 0, 0) if noeud.a_probleme \
+            couleur = wx.Colour(theme.ROUGE) if noeud.a_probleme \
                 else wx.Colour(0, 0, 0)
             self.tree.SetItemTextColour(item, couleur)
         enfant, cookie = self.tree.GetFirstChild(item)

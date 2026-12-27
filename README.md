@@ -22,49 +22,55 @@ leur fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 ## Ce que TagWright sait faire maintenant
 
 À l'ouverture d'un PDF (Ctrl+O), TagWright lit ses métadonnées ET sa
-structure réelle, puis remplit six onglets.
+structure réelle, puis montre sept vues. La liste des vues est à gauche : flèches
+pour choisir, Entrée pour entrer dans la vue, ou Ctrl+1 à Ctrl+7 pour y aller
+directement. F6 passe d'une zone à l'autre. Chaque vue dit ce qu'il y reste à
+faire, par exemple « À corriger, 12 ».
+
+**Sans document**, l'accueil propose d'ouvrir un PDF, de reprendre un document
+récent, d'auditer un dossier ou de comparer deux couleurs. La liste des documents
+récents reste sur votre ordinateur, et un bouton l'efface.
+
+**Vue Document** (Ctrl+1) — l'action conseillée, l'état du document, puis ses
+informations : titre, langue (`/Lang` sur le catalogue racine), auteur, sujet,
+mots-clés, et l'option « afficher le titre plutôt que le nom de fichier ».
 
 **Par où commencer : F4.** Le parcours guidé liste les étapes, de l'ouverture à la
 validation, dit où en est chacune et ouvre celle que vous choisissez.
 
-**Onglet À corriger** (F3) — un problème, son emplacement et sa correction
+**Vue À corriger** (Ctrl+2 ou F3) — un problème, son emplacement et sa correction
 ensemble. Flèches pour choisir un problème, Entrée pour aller au champ ou au
 bouton qui le corrige, Entrée encore pour appliquer : TagWright dit ce qui reste
 et passe au suivant. Échap revient à la liste. Ctrl+Z annule et revient au
 problème. Quand un point ne se corrige pas dans TagWright, la vue le dit.
 
-**Contrastes des couleurs** (menu Outils) : chaque association de texte et de fond
+**Vue Couleurs** (Ctrl+6) : chaque association de texte et de fond
 du document, de la moins à la plus contrastée, avec les textes concernés. On peut
 y essayer deux couleurs et demander une couleur plus contrastée, même sans
 document ouvert.
 
-**Onglet Métadonnées** (Phase 1) — éditer et enregistrer :
-titre, langue (`/Lang` sur le catalogue racine), auteur, sujet, mots-clés,
-et l'option « afficher le titre plutôt que le nom de fichier ».
-
-**Onglet Structure** (nouveau) — l'arbre de balises RÉEL du PDF :
+**Vue Structure** (Ctrl+4) — l'arbre de balises RÉEL du PDF :
 - chaque nœud annonce son rôle (H1, P, Figure, Table…), son libellé,
   et, s'il pose problème, un signal « PROBLÈME : … » lu par NVDA ;
 - les nœuds à problème sont aussi affichés en rouge ;
 - le panneau de propriétés montre le rôle, le libellé, l'emplacement, le texte
   alternatif et les problèmes de l'élément sélectionné.
 
-**Onglet Audit** : une liste, et trois vues au choix dans « Afficher » :
-- **Problèmes à traiter**, du plus grave au moins grave. Entrée va à l'élément
-  dans l'arbre. Les échecs de veraPDF s'y ajoutent après une validation, sans
-  répéter ce que TagWright a déjà signalé ;
+**Vue À juger** (Ctrl+3) : une liste, et deux contenus au choix dans « Afficher » :
 - **Critères à juger** : les critères du RAPDF 1.1. Entrée ouvre une boîte où
   vous donnez votre verdict, un commentaire et, si vous voulez, votre nom ;
 - **Tous les contrôles automatiques**, avec leur état : conforme, non conforme,
   à vérifier, non applicable ou non testé.
 
 Sous la liste, le champ « Détail » donne l'explication et la correction
-conseillée. Sous le résumé, une phrase dit combien de contrôles ont été faits et
+conseillée. En haut, une phrase dit combien de contrôles ont été faits et
 combien de critères attendent votre jugement.
 
-**Onglet Validation PDF/UA** : le verdict de veraPDF (voir plus bas).
+**Vue Livrer** (Ctrl+7) : enregistrer, exporter le rapport et valider avec veraPDF
+(voir plus bas). Les échecs de veraPDF rejoignent la vue À corriger, sans répéter ce
+que TagWright a déjà signalé.
 
-**Onglet Ordre de lecture** (F7) : le document en texte continu, dans l'ordre que
+**Vue Lecture** (Ctrl+5 ou F7) : le document en texte continu, dans l'ordre que
 suit un lecteur d'écran. Entrée va à l'élément. TagWright y signale le texte
 absent de l'arbre et les retours en arrière dans la page.
 
@@ -93,7 +99,7 @@ d'écran c'est un mur de texte.
 
 ### Édition de la structure (nouveau)
 
-Dans l'onglet Structure, le panneau de propriétés (à droite) est désormais
+Dans la vue Structure, le panneau de propriétés (à droite) est désormais
 **éditable**. Chaque élément y est nommé par le texte qu'il affiche. Pour l'élément sélectionné, vous pouvez :
 - modifier son **rôle** (liste déroulante : H1, P, Figure, Table…) ;
 - saisir son **texte alternatif**, si c'est une image. Pour un titre, un
@@ -105,8 +111,8 @@ Cliquez « Appliquer les modifications » (ou utilisez le bouton artefact).
 Le marqueur de problème et l'audit se mettent à jour aussitôt.
 
 **Annuler et rétablir** : Ctrl+Z et Ctrl+Y, ou le menu Édition. Dans un champ de
-saisie, ces touches agissent sur votre frappe. Les champs de l'onglet
-Métadonnées ne font pas partie de cet historique.
+saisie, ces touches agissent sur votre frappe. Les champs de la vue
+Document ne font pas partie de cet historique.
 
 **Aide pour les images en série** : « Outils > Figure suivante sans texte
 alternatif » (Ctrl+G) saute directement à la prochaine image non décrite ;
@@ -205,7 +211,7 @@ JSON et API Python : [docs/LIGNE_DE_COMMANDE.md](docs/LIGNE_DE_COMMANDE.md).
 
 ## Validation PDF/UA avec veraPDF (nouveau)
 
-TagWright donne SON audit (onglet Audit). L'onglet **Validation PDF/UA**
+TagWright donne SON audit (vue À corriger). La vue **Livrer**
 permet de croiser cet audit avec **veraPDF**, le validateur de référence
 officiel pour la norme PDF/UA (ISO 14289), maintenu par les auteurs mêmes
 de la norme (Open Preservation Foundation et PDF Association).
@@ -220,7 +226,7 @@ l'avis de l'outil.
 gratuit et open source, depuis verapdf.org) et nécessite Java. Si TagWright
 ne le trouve pas automatiquement, indiquez son emplacement via la variable
 d'environnement VERAPDF_PATH. Sans veraPDF installé, le reste de TagWright
-fonctionne normalement ; seul cet onglet affiche un message d'aide.
+fonctionne normalement ; seule cette vue affiche un message d'aide.
 
 La validation se fait en arrière-plan : vous pouvez continuer à travailler, ou
 l'annuler avec le même bouton.
@@ -235,7 +241,7 @@ structure est techniquement conforme.
 
 ## Marqueur d'identification PDF/UA
 
-Dans l'onglet Validation PDF/UA, le bouton « Déclarer la conformité PDF/UA »
+Dans la vue Livrer, le bouton « Déclarer la conformité PDF/UA »
 ajoute au document le marqueur de métadonnées (pdfuaid:part) qui DÉCLARE sa
 conformité à la norme ISO 14289. Les validateurs comme veraPDF cherchent ce
 marqueur avant de lancer leurs tests : sans lui, un document parfaitement
@@ -249,10 +255,10 @@ lui-même) dans le rapport veraPDF.
 
 ## Aller de veraPDF à l'élément à corriger
 
-Dans l'onglet Validation PDF/UA, après avoir sélectionné une règle non
+Dans la vue Livrer, après avoir sélectionné une règle non
 respectée, la liste « Localisations » affiche chaque endroit où le problème
 se trouve. Sélectionnez une localisation et appuyez sur Entrée (ou
-double-cliquez) : TagWright bascule sur l'onglet Structure et place le curseur
+double-cliquez) : TagWright bascule sur la vue Structure et place le curseur
 directement sur l'élément fautif, prêt à être corrigé (par exemple pour
 ajouter un texte alternatif à une figure).
 
@@ -306,7 +312,7 @@ Selon l'état du document :
   toucher aux autres ;
 - **balisé mais sans aucun titre** → il propose de transformer en titres les
   paragraphes écrits en plus grand. Seuls des rôles changent ;
-- **déjà balisé avec des titres** → rien à créer ; utilisez l'onglet Structure.
+- **déjà balisé avec des titres** → rien à créer ; utilisez la vue Structure.
 
 ## Créer les listes, les liens et les signets
 
@@ -430,16 +436,15 @@ avant de créer. Si la zone contient déjà un lien balisé, créez le tableau d
 - **Ctrl+Z**, **Ctrl+Y** : annuler, rétablir
 - **Alt+Maj+flèches** : déplacer l'élément choisi dans l'arbre
 - **F4** : parcours guidé
-- **F5** : onglet Métadonnées
-- **F6** : onglet Structure (arbre)
-- **F7** : onglet Ordre de lecture
-- **F8** : onglet Audit
-- **F9** : onglet Validation PDF/UA (veraPDF)
+- **Ctrl+1** à **Ctrl+7** : Document, À corriger, À juger, Structure, Lecture,
+  Couleurs, Livrer
+- **F6**, **Maj+F6** : zone suivante, zone précédente
+- **F3**, **F5**, **F7**, **F8**, **F9** : À corriger, Document, Lecture, À juger,
+  Livrer
 - **Ctrl+Q** : quitter
 
 Dans l'arbre : flèches pour naviguer, flèche droite/gauche pour
-déplier/replier. Dans l'audit : flèches pour parcourir, Entrée pour aller
-à l'élément.
+déplier/replier.
 
 ---
 

@@ -126,10 +126,10 @@ Ce chiffre demande une lecture prudente :
 
 L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERFACE.md](INTERFACE.md). À faire avant l'installateur et la traduction : ils porteraient sinon sur des écrans qui vont changer.
 
-- [x] Corriger un problème sur place, puis passer au suivant (onglet « À corriger », F3). Reste à l'essayer avec un lecteur d'écran.
-- [ ] Remplacer les onglets par une liste de vues ; accueil et documents récents.
+- [x] Corriger un problème sur place, puis passer au suivant (vue « À corriger », F3). Reste à l'essayer avec un lecteur d'écran.
+- [x] Remplacer les onglets par une liste de vues ; accueil et documents récents. Reste à l'essayer avec un lecteur d'écran.
 - [ ] Juger les critères un par un ; une seule boîte pour livrer.
-- [ ] Nouvel aspect, avec prise en charge du contraste élevé.
+- [x] Nouvel aspect, avec prise en charge du contraste élevé (lu au démarrage). Reste le thème sombre.
 - [ ] Ranger les menus, puis faire essayer par trois auditeurs.
 
 ## Étape 5. Version 1.0 et vie du projet
