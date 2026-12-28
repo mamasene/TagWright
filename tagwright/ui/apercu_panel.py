@@ -36,9 +36,17 @@ class ApercuPanel(wx.Panel):
         self.Refresh()
 
     def montrer(self, page, boite):
-        """page : index ou None ; boite : repère de contenu.Page."""
-        self._page, self._boite = page, boite
+        """page : index, ou None pour la première ; boite : repère de
+        contenu.Page."""
+        self._page, self._boite = page or 0, boite
         self.Refresh()
+
+    def _marge(self):
+        """Largeur réservée à gauche de la page."""
+        return 0
+
+    def _annoter(self, dc, page, echelle):
+        """À dessiner par-dessus la page (wx.Rect)."""
 
     def _bitmap(self, largeur, hauteur):
         pdf = pypdfium2.PdfDocument(self._chemin)
@@ -60,7 +68,7 @@ class ApercuPanel(wx.Panel):
         # Fond de marge : la page, blanche, s'en détache.
         dc.SetBackground(wx.Brush(
             wx.Colour(theme.MARGE) if theme.palette_active()
-            else self.GetBackgroundColour()))
+            else wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW)))
         dc.Clear()
         if not self._chemin or self._page is None:
             return
@@ -70,14 +78,18 @@ class ApercuPanel(wx.Panel):
         if not PDFIUM.acquire(blocking=False):
             return
         try:
-            _, echelle, bitmap = self._bitmap(zone.width - 24, zone.height - 24)
+            _, echelle, bitmap = self._bitmap(
+                zone.width - 24 - self._marge(), zone.height - 24)
         except (pypdfium2.PdfiumError, OSError, ValueError):
             dc.DrawText("Aperçu impossible", 8, 8)
             return
         finally:
             PDFIUM.release()
-        gauche, haut = (zone.width - bitmap.Width) // 2, 12
+        gauche = (zone.width + self._marge() - bitmap.Width) // 2
+        haut = 12
         dc.DrawBitmap(bitmap, gauche, haut)
+        self._annoter(dc, wx.Rect(gauche, haut, bitmap.Width, bitmap.Height),
+                      echelle)
         if self._boite:
             x0, y0, x1, y1 = (v * echelle for v in self._boite)
             dc.SetPen(wx.Pen(wx.Colour(theme.ROUGE), 3))

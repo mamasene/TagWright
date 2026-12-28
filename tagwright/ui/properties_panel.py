@@ -13,12 +13,13 @@ Tout est labellisé et utilisable au clavier pour NVDA.
 """
 
 import wx
+from wx.lib.scrolledpanel import ScrolledPanel
 from . import theme
 from .a11y import indiquer, set_accessible_name
 from ..core import edition
 
 
-class PropertiesPanel(wx.Panel):
+class PropertiesPanel(ScrolledPanel):
 
     def __init__(self, parent, on_modifie=None, on_applique=None,
                  on_validation=None, on_editer=None, on_artefact=None,
@@ -37,8 +38,9 @@ class PropertiesPanel(wx.Panel):
         sizer.Add(theme.soustitre(self, "L'élément choisi"), 0,
                   wx.EXPAND | wx.ALL, 8)
 
-        grille = wx.FlexGridSizer(cols=2, vgap=8, hgap=8)
-        grille.AddGrowableCol(1, 1)
+        # L'étiquette au-dessus du champ : la colonne peut rester étroite.
+        grille = wx.FlexGridSizer(cols=1, vgap=4, hgap=8)
+        grille.AddGrowableCol(0, 1)
 
         # Rôle (éditable via liste déroulante)
         lbl_role = wx.StaticText(self, label="&Rôle :")
@@ -77,20 +79,20 @@ class PropertiesPanel(wx.Panel):
         sizer.Add(grille, 0, wx.EXPAND | wx.ALL, 6)
 
         # Boutons d'action
-        boutons = wx.BoxSizer(wx.HORIZONTAL)
+        boutons = wx.WrapSizer(wx.HORIZONTAL)
         self.btn_appliquer = wx.Button(self, label="A&ppliquer les modifications")
         self.btn_appliquer.Bind(wx.EVT_BUTTON, self._on_appliquer)
-        boutons.Add(self.btn_appliquer, 0, wx.RIGHT, 6)
+        boutons.Add(self.btn_appliquer, 0, wx.RIGHT | wx.BOTTOM, 6)
 
-        self.btn_artefact = wx.Button(self, label="Marquer comme dé&coratif (artefact)")
+        self.btn_artefact = wx.Button(self, label="Marquer comme déc&oratif (artefact)")
         self.btn_artefact.Bind(wx.EVT_BUTTON, self._on_artefact)
         boutons.Add(self.btn_artefact, 0)
-        sizer.Add(boutons, 0, wx.ALL, 6)
+        sizer.Add(boutons, 0, wx.EXPAND | wx.ALL, 6)
 
         # Case « validé par l'auditeur » : sort le point de la liste à vérifier.
         self.case_valide = wx.CheckBox(
             self,
-            label="&Validé par l'auditeur",
+            label="Validé par l'audi&teur",
         )
         set_accessible_name(
             self.case_valide,
@@ -108,6 +110,8 @@ class PropertiesPanel(wx.Panel):
         sizer.Add(self.val_problemes, 1, wx.EXPAND | wx.ALL, 6)
 
         self.SetSizer(sizer)
+        self.val_problemes.SetMinSize(self.FromDIP(wx.Size(-1, 48)))
+        theme.defiler(self)
         self._charge_en_cours = False
         self.afficher(None)
 

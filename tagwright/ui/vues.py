@@ -8,7 +8,7 @@ NVDA : les flèches changent de vue, Entrée va dans la vue. Sans document, un
 
 import wx
 
-from . import theme
+from . import dessin, theme
 from .a11y import set_accessible_name
 
 (DOCUMENT, CORRIGER, JUGER, STRUCTURE, LECTURE, COULEURS,
@@ -32,22 +32,23 @@ class Vues(wx.Panel):
         self.nom = theme.titre(self.gauche, taille=1.15)
         self.etat = wx.StaticText(self.gauche, label="", style=(
             wx.ST_NO_AUTORESIZE | wx.ST_ELLIPSIZE_END))
-        theme.encre(self.etat)
         g.Add(self.nom, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
         g.AddSpacer(4)
         g.Add(self.etat, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
         # Windows nomme une liste d'après le texte qui la précède.
         etiquette = wx.StaticText(self.gauche, label="Vues")
-        theme.encre(etiquette)
         self.liste = wx.ListCtrl(self.gauche, style=(
             wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.LC_NO_HEADER
             | wx.BORDER_NONE))
         self.liste.InsertColumn(0, "Vue")
-        theme.rangees(self.liste, 38)
-        theme.etirer(self.liste, 0)
-        theme.fond(self.liste, theme.MARGE)
-        theme.encre(self.liste)
+        theme.rangees(self.liste, 42)
+        theme.etirer(self.liste, 0, retrait=0)
+        theme.fond(self.liste, theme.PETROLE)
         self.liste.SetFont(self.liste.GetFont().Scaled(1.1))
+        if theme.palette_active():
+            dessin.peindre(self.liste, self._peindre, par_ligne=True)
+        for c in (self.nom, self.etat, etiquette, self.liste):
+            theme.encre(c, theme.PAGE)
         set_accessible_name(self.liste, "Vues")
         g.AddSpacer(20)
         g.Add(etiquette, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
@@ -91,7 +92,45 @@ class Vues(wx.Panel):
 
     def habiller(self):
         theme.habiller(self)
-        theme.fond(self.gauche, theme.MARGE)
+        for c in (self.gauche, self.liste):
+            theme.fond(c, theme.PETROLE)
+
+    def _peindre(self, dc, taille, etat, rang):
+        """Une ligne : le trait ambre de la vue choisie, le nom, le reste."""
+        dip = self.FromDIP
+        dc.SetBackground(wx.Brush(wx.Colour(theme.PETROLE)))
+        dc.Clear()
+        choisie = rang == self.GetSelection()
+        cadre = wx.Rect(taille).Deflate(dip(8), dip(2))
+        if choisie or etat & dessin.SURVOL:
+            dessin.arrondi(dc, cadre, dip(6), theme.PETROLE_CLAIR,
+                           theme.PAGE if choisie and self.liste.HasFocus()
+                           else None, dip(2))
+        if choisie:
+            dessin.arrondi(dc, wx.Rect(
+                cadre.x + dip(5), cadre.y + dip(8), dip(4),
+                cadre.height - dip(16)), dip(2), theme.AMBRE)
+        nom, _, reste = self.liste.GetItemText(rang).partition(", ")
+        dc.SetTextForeground(wx.Colour(theme.PAGE))
+        if choisie:
+            dc.SetFont(self.liste.GetFont().Bold())
+        dc.DrawLabel(nom, wx.Rect(
+            cadre.x + dip(18), 0, cadre.width, taille.height),
+            wx.ALIGN_CENTER_VERTICAL)
+        if reste:
+            dc.SetFont(self.GetFont().Bold())
+            large = max(dc.GetTextExtent(reste).width + dip(14), dip(26))
+            haut = dip(22)
+            pastille = wx.Rect(cadre.Right - large - dip(8),
+                               (taille.height - haut) // 2, large, haut)
+            # Ambre : à corriger. Les autres comptes restent discrets.
+            urgent = rang == CORRIGER
+            dessin.arrondi(dc, pastille, haut / 2,
+                           theme.AMBRE if urgent else theme.PETROLE,
+                           None if urgent else theme.PAGE)
+            dc.SetTextForeground(wx.Colour(
+                theme.PETROLE if urgent else theme.PAGE))
+            dc.DrawLabel(reste, pastille, wx.ALIGN_CENTER)
 
     # --------------------------------------------------------- contenu
     def ouvert(self, oui):
@@ -119,6 +158,7 @@ class Vues(wx.Panel):
         for rang in range(self.liste.GetItemCount()):
             self.liste.SetItemImage(
                 rang, theme.CHOISI if rang == i else theme.SANS)
+        self.liste.Refresh()
         nom, explication, _ = self._pages[i]
         self.titre.SetLabel(nom)
         self.aide.SetLabel(explication)

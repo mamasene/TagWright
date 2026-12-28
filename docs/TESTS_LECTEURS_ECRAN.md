@@ -16,8 +16,8 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 | 7 | Ctrl+Z | Ce qui a été annulé |
 | 8 | F4 | « Parcours guidé », le nombre d'étapes à faire et la prochaine |
 | 9 | Flèches dans la liste des étapes | L'étape, son état et son détail |
-| 10 | Menu Outils, « Liens et champs de formulaire » | L'explication, puis la liste ; Tab mène à la description |
-| 11 | Menu Outils, « Créer les listes et sommaires », puis Espace | « Ignorer », puis « Appliquer » au second appui |
+| 10 | Menu Corriger, « Liens et champs de formulaire » | L'explication, puis la liste ; Tab mène à la description |
+| 11 | Menu Corriger, « Créer les listes et sommaires », puis Espace | « Ignorer », puis « Appliquer » au second appui |
 | 12 | F7, puis flèches | Le document en texte continu |
 | 13 | Entrée sur une ligne de l'ordre de lecture | L'élément correspondant dans l'arbre |
 | 14 | Tab depuis l'arbre jusqu'à « Emplacement et apparence » | La page, la position, la taille et la couleur |
@@ -35,6 +35,9 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 | 26 | F6 jusqu'à la liste des vues, puis flèches | « Vues, liste », puis chaque vue et ce qu'il y reste à faire |
 | 27 | Entrée sur une vue | Le premier contrôle utile de cette vue |
 | 28 | Fermer le PDF, puis Tab | L'accueil, puis la liste des documents récents |
+| 29 | Ctrl+3, puis Entrée sur un critère | « Conforme, bouton » ; Tab mène aux autres verdicts |
+| 30 | Entrée sur un verdict | Le critère suivant, puis le verdict donné et le nombre restant |
+| 31 | Échap depuis un verdict | Le retour à la liste, sans rien juger |
 
 À vérifier aussi, sans lecteur d'écran :
 

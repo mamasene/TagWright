@@ -52,7 +52,7 @@ class DetectionTableauxDialog(wx.Dialog):
         if not convertible:
             sizer.Add(wx.StaticText(
                 self, label="Le document n'est pas balisé. Créez d'abord le "
-                            "balisage (menu Outils) pour pouvoir créer ces "
+                            "balisage (menu Corriger) pour pouvoir créer ces "
                             "tableaux."), 0, wx.LEFT | wx.RIGHT, 10)
         self.case_colonnes = wx.CheckBox(
             self, label="La &première ligne contient les en-têtes")

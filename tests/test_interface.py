@@ -203,31 +203,51 @@ def test_criteres_et_controles(fenetre, tmp_path):
     panneau._choisir(rang)
     assert "n'est pas balisé" in panneau.detail.GetValue()
     assert "Correction" in panneau.detail.GetValue()
-    assert not panneau.bouton.IsEnabled()
+    assert not any(b.IsEnabled() for b in panneau.verdicts.values())
 
 
 def test_juger_un_critere(fenetre, tmp_path, monkeypatch):
-    from tagwright.ui import audit_panel as ap, jugement_dialog as jd
+    from tagwright.core import reglages
+    from tagwright.ui import audit_panel as ap
+    dits = []
+    monkeypatch.setattr(ap, "announce", dits.append)
     _ouvrir(fenetre, tmp_path / "a.pdf")
     panneau = fenetre.audit_panel
-    _choisir_vue(panneau, ap.CRITERES)
     premier, second = panneau._entrees[:2]
-    assert premier.a_juger
+    nb = panneau.a_juger
+    assert premier.a_juger and not panneau.verdicts[None].IsEnabled()
+    panneau.commentaire.SetValue("vu page 1")
+    panneau.auditeur.SetValue("Awa")
+    panneau._juger("conforme")
+    wx.Yield()
+    j = fenetre.doc.validations.jugement(premier.cle)
+    assert (j["verdict"], j["commentaire"], j["auditeur"]) == (
+        "conforme", "vu page 1", "Awa")
+    # On passe seul au critère suivant, et le jugement est sur le disque.
+    assert panneau._choisi().id == second.id
+    assert panneau.commentaire.GetValue() == ""
+    assert dits == [f"Conforme. Reste {nb - 1} critères à juger."]
+    assert (tmp_path / "a.tagwright.json").exists()
+    assert reglages.lire("auditeur") == "Awa"
+    # On retrouve son jugement, et on peut l'effacer.
+    panneau._choisir([c.id for c in panneau._entrees].index(premier.id))
+    assert panneau.commentaire.GetValue() == "vu page 1"
+    assert panneau.verdicts[None].IsEnabled()
+    panneau._juger(None)
+    assert panneau.a_juger == nb
+
+
+def test_juger_tout_le_document(fenetre, tmp_path, monkeypatch):
+    """« C'est correct » sur un point général demande encore un avis écrit."""
+    from tagwright.ui import jugement_dialog as jd
+    _ouvrir(fenetre, tmp_path / "a.pdf")
 
     def repondre(dlg):
         dlg.verdict.SetSelection(1)
-        dlg.commentaire.SetValue("vu page 1")
-        dlg.auditeur.SetValue("Awa")
         return wx.ID_OK
     monkeypatch.setattr(jd.JugementDialog, "ShowModal", repondre)
-    panneau._agir()
-    j = fenetre.doc.validations.jugement(premier.cle)
-    assert (j["verdict"], j["auditeur"]) == ("conforme", "Awa")
-    # On passe seul au critère suivant, et le jugement est sur le disque.
-    assert panneau._choisi().id == second.id
-    assert (tmp_path / "a.tagwright.json").exists()
-    from tagwright.core import reglages
-    assert reglages.lire("auditeur") == "Awa"
+    fenetre._juger("regle:TIT-01", "Question", "")
+    assert fenetre.doc.validations.verdict("regle:TIT-01") == "conforme"
 
 
 def test_marqueur_refuse_sans_verdict(fenetre, tmp_path):

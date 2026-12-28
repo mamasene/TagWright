@@ -301,7 +301,7 @@ def convertir(pdf, pages, index_page: int, cellules,
     objet_page = pdf.pages[index_page]
     if not balisage._page_reliee(pdf, objet_page):
         raise BalisageError("Cette page n'est pas balisée. Créez d'abord le "
-                            "balisage (menu Outils).")
+                            "balisage (menu Corriger).")
     dans_tableau = {id(e) for ligne in cellules for c in ligne for e in c}
     touches = {e.mcid for e in page.elements
                if id(e) in dans_tableau and e.mcid is not None}

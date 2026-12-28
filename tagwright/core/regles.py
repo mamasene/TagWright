@@ -254,7 +254,7 @@ def evaluer(contexte: Contexte) -> list:
 
 @regle("DOC-01", "Le document est balisé", wcag=("1.3.1",),
        verapdf=("7.1-11", "6.2-1"), priorite=BLOQUANT,
-       correction="Menu Outils, « Créer le balisage ».")
+       correction="Menu Corriger, « Créer le balisage ».")
 def _balise(c):
     if not c.balise:
         yield Constat(
@@ -408,7 +408,7 @@ def _xfa(c):
 
 @regle("DOC-09", "Un long document a des signets", wcag=("2.4.5",),
        priorite=MINEUR,
-       correction="Menu Outils, « Créer les signets ».")
+       correction="Menu Corriger, « Créer les signets ».")
 def _signets(c):
     if len(c.pdf.pages) <= 20:
         raise NonApplicable("document de 20 pages ou moins")
@@ -423,7 +423,7 @@ def _signets(c):
 @regle("CON-01", "Tout contenu est balisé ou déclaré décoratif",
        wcag=("1.3.1",), matterhorn=("01-005",), verapdf=("7.1-3",),
        priorite=BLOQUANT,
-       correction="Menu Outils : « Créer le balisage » pour le texte, "
+       correction="Menu Corriger : « Créer le balisage » pour le texte, "
                   "« Images et éléments décoratifs » pour le reste.")
 def _contenu_balise(c):
     c.exiger_balisage()
@@ -467,7 +467,7 @@ def _page_numerisee(c):
 @regle("CTR-01", "Le texte est assez contrasté", wcag=("1.4.3",),
        correction="Changer la couleur du texte ou du fond dans le document "
                   "d'origine, puis produire de nouveau le PDF. Le menu "
-                  "Outils, « Contrastes des couleurs », propose une couleur. "
+                  "Vérifier, « Contrastes des couleurs », propose une couleur. "
                   "Un logo fait de texte échappe à cette exigence : le "
                   "baliser en Figure.")
 def _contraste(c):
@@ -546,7 +546,7 @@ def _unicode(c):
 @regle("STR-01", "Les types d'éléments sont standard ou reliés à un standard",
        wcag=("1.3.1",), matterhorn=("02-001", "02-003"),
        verapdf=("7.1-5", "7.1-6"),
-       correction="Menu Outils, « Corriger les types non standard (rôles) ».")
+       correction="Menu Corriger, « Corriger les types non standard (rôles) ».")
 def _types_standard(c):
     c.exiger_balisage()
     for role, nb in sorted(Counter(
@@ -787,7 +787,7 @@ def _sommaires(c):
 
 @regle("TAB-01", "Chaque tableau a des en-têtes", wcag=("1.3.1",),
        matterhorn=("15-001", "15-002"), priorite=BLOQUANT,
-       correction="Menu Outils, « Corriger les tableaux ». S'il s'agit d'une "
+       correction="Menu Corriger, « Corriger les tableaux ». S'il s'agit d'une "
                   "simple mise en page, ne pas utiliser Table.")
 def _entetes(c):
     for n in c.exiger_type("Table"):
@@ -861,7 +861,7 @@ def _cellules(table):
 
 @regle("TAB-03", "Chaque en-tête indique ce qu'il gouverne", wcag=("1.3.1",),
        matterhorn=("15-003",), verapdf=("7.5-1", "7.5-2"),
-       correction="Menu Outils, « Corriger les tableaux » : choisir la portée.")
+       correction="Menu Corriger, « Corriger les tableaux » : choisir la portée.")
 def _portees(c):
     tables = [n for n in c.exiger_type("Table") if _contient(n, "TH")]
     if not tables:
@@ -883,7 +883,7 @@ def _portees(c):
 
 @regle("TAB-04", "Les en-têtes de tableau sont cohérents", wcag=("1.3.1",),
        matterhorn=("15-005",),
-       correction="Menu Outils, « Corriger les tableaux ».")
+       correction="Menu Corriger, « Corriger les tableaux ».")
 def _coherence(c):
     tables = [n for n in c.exiger_type("Table") if _contient(n, "TH")]
     if not tables:
@@ -905,7 +905,7 @@ def _coherence(c):
 
 @regle("TAB-05", "Les lignes d'un tableau ont le même nombre de colonnes",
        wcag=("1.3.1",), verapdf=("7.2-42", "7.2-43"),
-       correction="Menu Outils, « Corriger les tableaux » : indiquer les lignes "
+       correction="Menu Corriger, « Corriger les tableaux » : indiquer les lignes "
                   "et colonnes occupées par une cellule fusionnée.")
 def _regularite(c):
     for table in c.exiger_type("Table"):
@@ -960,7 +960,7 @@ def _notes(c):
 @regle("LIE-01", "Chaque lien est balisé comme lien",
        wcag=("1.3.1", "4.1.2"), matterhorn=("28-011",),
        verapdf=("7.18.5-1",), priorite=BLOQUANT,
-       correction="Menu Outils, « Liens et champs de formulaire ».")
+       correction="Menu Corriger, « Liens et champs de formulaire ».")
 def _liens_balises(c):
     liens = c.annotations_de("Link")
     c.exiger_balisage()
@@ -982,7 +982,7 @@ def _vers(annotation) -> str:
 
 @regle("LIE-02", "Chaque lien a une description", wcag=("2.4.4",),
        matterhorn=("28-012",), verapdf=("7.18.5-2", "7.18.1-2"),
-       correction="Menu Outils, « Liens et champs de formulaire » : relire la "
+       correction="Menu Corriger, « Liens et champs de formulaire » : relire la "
                   "description proposée.")
 def _liens_decrits(c):
     for i, a in c.annotations_de("Link"):
@@ -1024,7 +1024,7 @@ def _liens_vagues(c):
 @regle("FOR-01", "Chaque champ de formulaire a une étiquette",
        wcag=("1.3.1", "4.1.2"), matterhorn=("28-005",),
        verapdf=("7.18.1-3",), priorite=BLOQUANT,
-       correction="Menu Outils, « Liens et champs de formulaire » : relire "
+       correction="Menu Corriger, « Liens et champs de formulaire » : relire "
                   "l'étiquette proposée.")
 def _champs(c):
     for i, a in c.annotations_de("Widget"):
@@ -1066,7 +1066,7 @@ def est_bouton(champ) -> bool:
 
 @regle("FOR-02", "Chaque champ est balisé comme champ", wcag=("4.1.2",),
        matterhorn=("28-010",), verapdf=("7.18.4-1",), priorite=BLOQUANT,
-       correction="Menu Outils, « Liens et champs de formulaire ».")
+       correction="Menu Corriger, « Liens et champs de formulaire ».")
 def _champs_balises(c):
     champs = c.annotations_de("Widget")
     c.exiger_balisage()
@@ -1107,7 +1107,7 @@ def _annotations(c):
 
 @regle("ANN-02", "La tabulation suit la structure", wcag=("2.4.3",),
        matterhorn=("28-008", "28-009"), verapdf=("7.18.3-1",),
-       correction="Menu Outils, « Liens et champs de formulaire » : TagWright "
+       correction="Menu Corriger, « Liens et champs de formulaire » : TagWright "
                   "règle la tabulation en même temps.")
 def _tabulation(c):
     pages = sorted({i for i, _ in c.annotations})

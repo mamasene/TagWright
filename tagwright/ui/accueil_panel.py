@@ -7,6 +7,7 @@ import wx
 from ..core import reglages
 from . import theme
 from .a11y import set_accessible_name
+from .fil_panel import IllustrationPanel
 
 MAXIMUM = 8
 
@@ -40,11 +41,11 @@ class AccueilPanel(wx.Panel):
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(theme.titre(self, "Rendre un PDF accessible", 2.2), 0,
               wx.EXPAND | wx.BOTTOM, 8)
-        s.Add(wx.StaticText(self, label=(
+        self.explication = wx.StaticText(self, label=(
             "TagWright trouve ce qui bloque un lecteur d'écran, puis vous "
             "aide à le corriger.\nVotre fichier d'origine ne change pas tant "
-            "que vous ne demandez pas à le remplacer.")),
-            0, wx.BOTTOM, 24)
+            "que vous ne demandez pas à le remplacer."))
+        s.Add(self.explication, 0, wx.BOTTOM, 24)
 
         ligne = wx.WrapSizer(wx.HORIZONTAL)
         self.b_ouvrir = theme.principal(
@@ -54,7 +55,6 @@ class AccueilPanel(wx.Panel):
         for bouton, action in ((self.b_ouvrir, ouvrir),
                                (self.b_dossier, auditer_dossier),
                                (self.b_couleurs, comparer)):
-            bouton.SetMinSize(self.FromDIP(wx.Size(-1, 34)))
             bouton.Bind(wx.EVT_BUTTON, lambda _e, a=action: a())
             ligne.Add(bouton, 0, wx.RIGHT | wx.BOTTOM, 8)
         s.Add(ligne, 0, wx.EXPAND | wx.BOTTOM, 24)
@@ -68,6 +68,7 @@ class AccueilPanel(wx.Panel):
             self.liste.InsertColumn(i, nom, width=self.FromDIP(largeur))
         theme.rangees(self.liste, 32)
         theme.etirer(self.liste, 1)
+        self.liste.SetMinSize(self.FromDIP(wx.Size(320, 90)))
         set_accessible_name(self.liste, "Documents récents, Entrée pour "
                                         "ouvrir")
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self._reprendre)
@@ -79,10 +80,19 @@ class AccueilPanel(wx.Panel):
             "Vos derniers documents apparaîtront ici. Vous pouvez aussi "
             "déposer un PDF dans la fenêtre."))
         s.Add(self.vide, 0)
-        dehors = wx.BoxSizer(wx.VERTICAL)
-        dehors.Add(s, 1, wx.EXPAND | wx.ALL, 40)
+        dehors = wx.BoxSizer(wx.HORIZONTAL)
+        dehors.Add(s, 11, wx.EXPAND | wx.ALL, 40)
+        self.illustration = IllustrationPanel(self)
+        dehors.Add(self.illustration, 9, wx.EXPAND)
         self.SetSizer(dehors)
+        self.Bind(wx.EVT_SIZE, self._sur_taille)
         self.actualiser()
+
+    def _sur_taille(self, event):
+        """Le dessin ne reste que s'il laisse sa place au texte."""
+        large = event.GetSize().width > self.FromDIP(1000)
+        self.illustration.Show(large and theme.palette_active())
+        event.Skip()
 
     def actualiser(self):
         self._chemins = recents()

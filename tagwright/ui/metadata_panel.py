@@ -75,7 +75,7 @@ class MetadataPanel(wx.Panel):
         # --- Case DisplayDocTitle ---
         self.case_afficher_titre = wx.CheckBox(
             self,
-            label="Affi&cher le titre du document",
+            label="Afficher le titre du d&ocument",
         )
         set_accessible_name(
             self.case_afficher_titre,

@@ -6,6 +6,7 @@ résultat se lit dans le champ suivant.
 """
 
 import wx
+from wx.lib.scrolledpanel import ScrolledPanel
 
 from ..core import contraste
 from ..core.emplacement import nommer_couleur
@@ -32,7 +33,7 @@ def juger(valeur) -> list:
                  contraste.GRAND_AAA))]
 
 
-class ContrastesPanel(wx.Panel):
+class ContrastesPanel(ScrolledPanel):
     """Les associations de couleurs du document, puis l'évaluateur."""
 
     def __init__(self, parent, sur_aller=None):
@@ -43,6 +44,7 @@ class ContrastesPanel(wx.Panel):
         self._construire_liste(s, sur_aller)
         self._construire_evaluateur(s)
         self.SetSizer(s)
+        theme.defiler(self)
         self.charger(())
 
     def charger(self, mesures):
@@ -89,7 +91,7 @@ class ContrastesPanel(wx.Panel):
         self.intro = wx.StaticText(self, label="")
         s.Add(self.intro, 0, wx.ALL, 8)
         etiquette = wx.StaticText(self, label=(
-            "Asso&ciations, de la moins à la plus contrastée :"))
+            "Ass&ociations, de la moins à la plus contrastée :"))
         s.Add(etiquette, 0, wx.LEFT, 8)
         self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
         set_accessible_name(self.liste, "Associations de couleurs")
@@ -109,9 +111,11 @@ class ContrastesPanel(wx.Panel):
         set_accessible_name(self.exemples, "Exemples de textes concernés")
         self.liste.SetMinSize(self.FromDIP(wx.Size(-1, 96)))
         self.exemples.SetMinSize(self.FromDIP(wx.Size(-1, 48)))
-        s.Add(self.exemples, 1, wx.EXPAND | wx.ALL, 8)
+        ligne = wx.BoxSizer(wx.HORIZONTAL)
+        ligne.Add(self.exemples, 1, wx.EXPAND | wx.RIGHT, 8)
         self.b_aller = wx.Button(self, label="Aller à ce te&xte")
-        s.Add(self.b_aller, 0, wx.LEFT | wx.BOTTOM, 8)
+        ligne.Add(self.b_aller, 0)
+        s.Add(ligne, 1, wx.EXPAND | wx.ALL, 8)
         if sur_aller is not None:
             self.b_aller.Bind(wx.EVT_BUTTON,
                               lambda _e: sur_aller(self.choisie()))

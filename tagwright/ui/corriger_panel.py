@@ -43,13 +43,21 @@ class CorrigerPanel(wx.Panel):
         police.MakeBold()
         self.resume.SetFont(police)
         s.Add(self.resume, 0, wx.ALL, 8)
+        # À gauche, la liste puis la correction ; à droite, la page en grand.
         partage = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE)
-        partage.SetMinimumPaneSize(260)
-        partage.SetSashGravity(0.5)
-        partage.SplitVertically(self._construire_liste(partage),
-                                self._construire_droite(partage))
-        theme.partager(partage)
-        s.Add(partage, 1, wx.EXPAND)
+        partage.SetMinimumPaneSize(self.FromDIP(200))
+        partage.SetSashGravity(0.6)
+        travail = wx.Panel(partage)
+        t = wx.BoxSizer(wx.VERTICAL)
+        t.Add(self._construire_liste(travail), 1, wx.EXPAND)
+        t.Add(self._construire_droite(travail), 0, wx.EXPAND)
+        travail.SetSizer(t)
+        self._ajuster = theme.au_plus_juste(self.droite, self.liste)
+        self.apercu = ApercuPanel(partage)
+        partage.SplitVertically(travail, self.apercu)
+        theme.partager(partage, 0.6)
+        theme.deux_colonnes(partage, travail, self.apercu, 0.6)
+        s.Add(partage, 1, wx.EXPAND | wx.RIGHT, 8)
         self.SetSizer(s)
         self.Bind(wx.EVT_CHAR_HOOK, self._sur_touche)
         self.charger([], None)
@@ -80,7 +88,7 @@ class CorrigerPanel(wx.Panel):
         s.Add(wx.StaticText(p, label="Le problème cho&isi :"), 0,
               wx.LEFT, 8)
         self.detail = wx.TextCtrl(
-            p, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 104))
+            p, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 76))
         set_accessible_name(self.detail, "Le problème choisi")
         s.Add(self.detail, 0, wx.EXPAND | wx.ALL, 8)
 
@@ -106,21 +114,18 @@ class CorrigerPanel(wx.Panel):
             boutons, "Appli&quer et continuer", self.appliquer))
         self.b_outil = theme.principal(self._bouton(
             boutons, "Corriger…", self._ouvrir_outil))
-        self.b_decoratif = self._bouton(boutons, "Image décorati&ve",
+        self.b_decoratif = self._bouton(boutons, "I&mage décorative",
                                         self._rendre_decoratif)
-        self.b_correct = self._bouton(boutons, "C'est &correct",
+        self.b_correct = self._bouton(boutons, "C'est c&orrect",
                                       self._valider)
         self.b_arbre = self._bouton(boutons, "Voir dans l'ar&bre",
                                     self._voir_dans_arbre)
         s.Add(boutons, 0, wx.EXPAND | wx.ALL, 8)
-        self.apercu = ApercuPanel(p)
-        s.Add(self.apercu, 1, wx.EXPAND | wx.ALL, 8)
         p.SetSizer(s)
         return p
 
     def _bouton(self, sizer, libelle, action):
         b = wx.Button(self.droite, label=libelle)
-        b.SetMinSize(b.FromDIP(wx.Size(-1, 34)))
         b.Bind(wx.EVT_BUTTON, lambda _e: action())
         sizer.Add(b, 0, wx.RIGHT | wx.BOTTOM, 8)
         return b
@@ -147,8 +152,7 @@ class CorrigerPanel(wx.Panel):
         nb = len(self._problemes)
         self.resume.SetLabel(
             "Ouvrez un PDF avec Ctrl+O." if chemin is None else
-            f"{nb} problème(s) : {surs} erreur(s) certaine(s), "
-            f"{nb - surs} à vérifier." if nb else
+            _bilan(surs, nb - surs) if nb else
             "Aucun problème à corriger parmi les contrôles effectués.")
         if nb:
             self._choisir(self._cles.index(cle) if cle in self._cles else 0)
@@ -192,14 +196,14 @@ class CorrigerPanel(wx.Panel):
         self.b_outil.Show(genre in (remedes.OUTIL, remedes.OPTION_TITRE))
         if self.b_outil.IsShown():
             self.b_outil.SetLabel(r.libelle)
-            self.b_outil.InvalidateBestSize()
+            theme.aerer(self.b_outil)
         self.b_decoratif.Show(r.decoratif)
         self.b_correct.Show(p is not None and p.categorie != ERREUR)
         self.b_arbre.Show(p is not None and p._noeud is not None)
         self.detail.SetValue(self._decrire(p))
         self.apercu.montrer(*(self._actions.localiser(p) if p is not None
                               else (None, None)))
-        self.droite.Layout()
+        self._ajuster()
 
     @staticmethod
     def _montrer(controles, montrer):
@@ -388,6 +392,14 @@ def _cles(problemes) -> list:
         resultat.append((*cle, vus[cle]))
         vus[cle] += 1
     return resultat
+
+
+def _bilan(surs, a_verifier) -> str:
+    s = "s" if surs > 1 else ""
+    return ", ".join(b for b in (
+        f"{surs} erreur{s} certaine{s}" if surs else "",
+        f"{a_verifier} point{'s' if a_verifier > 1 else ''} à vérifier"
+        if a_verifier else "") if b) + "."
 
 
 def _gravite(p) -> str:

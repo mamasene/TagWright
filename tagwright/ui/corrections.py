@@ -8,8 +8,8 @@ contrôle, rend annulable et explique un refus.
 import wx
 
 from ..core import (
-    arbre, balisage, detection_tableaux, edition, emplacement, interactifs,
-    lecture, listes, parcours, signets)
+    arbre, balisage, detection_tableaux, edition, emplacement, fil,
+    interactifs, lecture, listes, parcours, signets)
 from ..core.structure import trouver_noeud_par_objgen
 from .a11y import announce
 from .attente import executer_avec_attente
@@ -35,7 +35,7 @@ class Corrections:
             return False
         if balise and not self.f._rapport.est_balise:
             self._dire("Ce document n'est pas balisé. Créez d'abord le "
-                       "balisage (menu Outils).", "Document non balisé")
+                       "balisage (menu Corriger).", "Document non balisé")
             return False
         return True
 
@@ -325,6 +325,23 @@ class Corrections:
             textes, pages = {}, None
         return lecture.lire(self.doc._pdf, self.f._rapport.racine,
                             textes, pages)
+
+    def fil_de_lecture(self) -> tuple:
+        """
+        (page, étapes) à montrer dans la vue Document : la page du premier
+        problème, sinon la première.
+        """
+        rapport = self.f._rapport
+        fautifs = [p._noeud for p in rapport.problemes
+                   if p._noeud is not None and p._noeud._objgen]
+        page = next((p for n in fautifs
+                     if (p := self.localiser(n)[0]) is not None), 0)
+        try:
+            return page, fil.lire(self.doc._pdf, rapport.racine,
+                                  self._pages(), page,
+                                  [n._objgen for n in fautifs])
+        except Exception:
+            return page, []                      # un dessin, rien de plus
 
     def decrire(self, noeud) -> str:
         if noeud is None or noeud._obj is None:

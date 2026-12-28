@@ -58,7 +58,7 @@ class VeraPDFPanel(wx.Panel):
         # actions secondaires ensuite. Empiler plusieurs lignes de boutons
         # alourdit inutilement l'interface.
         ligne = wx.BoxSizer(wx.HORIZONTAL)
-        self.btn_valider = wx.Button(self, label="&Valider (veraPDF)")
+        self.btn_valider = wx.Button(self, label="Va&lider (veraPDF)")
         self.btn_valider.Bind(wx.EVT_BUTTON, self._on_valider)
         ligne.Add(self.btn_valider, 0, wx.RIGHT, 6)
 
@@ -133,7 +133,7 @@ class VeraPDFPanel(wx.Panel):
 
         # Bouton explicite : alternative garantie à la touche Entrée.
         self.btn_aller = wx.Button(
-            self, label="A&ller à l'élément"
+            self, label="Aller à l'éléme&nt"
         )
         self.btn_aller.Bind(wx.EVT_BUTTON, self._on_aller_localisation)
         sizer.Add(self.btn_aller, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
@@ -241,7 +241,7 @@ class VeraPDFPanel(wx.Panel):
 
         self.liste.DeleteAllItems()
         self.verdict.SetLabel("Validation en cours…")
-        self.btn_valider.SetLabel("Annuler la &validation")
+        self.btn_valider.SetLabel("Annuler la va&lidation")
         announce("Validation veraPDF en cours. Vous pouvez continuer à "
                  "travailler.")
         annulation = self._annulation = threading.Event()
@@ -275,7 +275,7 @@ class VeraPDFPanel(wx.Panel):
         self._annulation.set()
         self._annulation = None
         self._minuteur.Stop()
-        self.btn_valider.SetLabel("&Valider (veraPDF)")
+        self.btn_valider.SetLabel("Va&lider (veraPDF)")
 
     def _terminer(self, chemin, annulation, rap, erreur):
         # Le document a pu être fermé, ou la validation annulée, entre-temps.

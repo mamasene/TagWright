@@ -30,6 +30,7 @@ from .a11y import announce, indiquer
 from .apercu_panel import ApercuPanel
 from .attente import executer_avec_attente
 from .corrections import Corrections
+from .fil_panel import icone
 from .lecture_panel import LecturePanel
 from .vues import (
     COULEURS, CORRIGER, DOCUMENT, JUGER, LECTURE, LIVRER, STRUCTURE, Vues)
@@ -87,11 +88,15 @@ class MainFrame(wx.Frame):
             title="TagWright — éditeur de PDF accessible",
             size=(1280, 820),
         )
+        # Un peu plus grand que le réglage de Windows, qu'on suit toujours.
+        self.SetFont(self.GetFont().Scaled(1.1))
+        self.SetIcons(icone())
         self.doc = Document()
         self.doc.validations.auditeur = reglages.lire("auditeur", "") or ""
         self._modifie = False
         self._rapport = None
         self._lecture_a_jour = False
+        self._fil_a_jour = True             # rien à dessiner sans document
         self.corrections = Corrections(self)
 
         self._ids_vues = {rang: wx.NewIdRef() for rang, _, _ in VUES}
@@ -148,30 +153,33 @@ class MainFrame(wx.Frame):
 
         barre.Append(self._menu_structure(), "&Structure")
 
-        menu_outils = wx.Menu()
-        menu_outils.Append(ID_PARCOURS, "&Parcours guidé…\tF4")
-        menu_outils.Append(ID_ANALYSER,
-                          "&Analyser l'accessibilité\tCtrl+R")
-        menu_outils.Append(ID_CONTRASTES, "&Contrastes des couleurs…")
-        menu_outils.Append(ID_FIGURE_SUIVANTE,
-                          "&Figure suivante sans texte alternatif\tCtrl+G")
-        menu_outils.Append(ID_FOCUS_ALT,
-                          "Éditer le te&xte alternatif\tCtrl+E")
-        menu_outils.AppendSeparator()
-        menu_outils.Append(ID_ROLEMAP,
-                          "Corriger les types non standard (&rôles)…")
-        menu_outils.Append(ID_CREER_BALISAGE,
-                          "Créer le &balisage (expérimental)…")
-        menu_outils.Append(ID_ARTEFACTS,
-                          "&Images et éléments décoratifs…")
-        menu_outils.Append(ID_TABLEAUX,
-                          "Corriger les &tableaux…")
-        menu_outils.Append(ID_DETECTER_TABLEAUX,
-                          "Créer les tableaux &non balisés…")
-        menu_outils.Append(ID_LISTES, "Créer les listes et so&mmaires…")
-        menu_outils.Append(ID_LIENS, "&Liens et champs de formulaire…")
-        menu_outils.Append(ID_SIGNETS, "Créer les &signets…")
-        barre.Append(menu_outils, "&Outils")
+        # Ce qui manque au document, puis ce qui s'y trouve déjà.
+        menu_corriger = wx.Menu()
+        for ligne in (
+                (ID_CREER_BALISAGE, "Créer le &balisage (expérimental)…"),
+                (ID_DETECTER_TABLEAUX, "Créer les tableaux &non balisés…"),
+                (ID_LISTES, "Créer les listes et so&mmaires…"),
+                (ID_SIGNETS, "Créer les &signets…"),
+                None,
+                (ID_FIGURE_SUIVANTE,
+                 "&Figure suivante sans texte alternatif\tCtrl+G"),
+                (ID_FOCUS_ALT, "Éditer le te&xte alternatif\tCtrl+E"),
+                (ID_ARTEFACTS, "&Images et éléments décoratifs…"),
+                (ID_TABLEAUX, "Corriger les &tableaux…"),
+                (ID_LIENS, "&Liens et champs de formulaire…"),
+                (ID_ROLEMAP, "Corriger les types non standard (&rôles)…")):
+            if ligne is None:
+                menu_corriger.AppendSeparator()
+            else:
+                menu_corriger.Append(*ligne)
+        barre.Append(menu_corriger, "&Corriger")
+
+        menu_verifier = wx.Menu()
+        menu_verifier.Append(ID_PARCOURS, "&Parcours guidé…\tF4")
+        menu_verifier.Append(ID_ANALYSER,
+                             "&Analyser l'accessibilité\tCtrl+R")
+        menu_verifier.Append(ID_CONTRASTES, "&Contrastes des couleurs…")
+        barre.Append(menu_verifier, "&Vérifier")
 
         menu_affichage = wx.Menu()
         for i, (rang, libelle, _) in enumerate(VUES, start=1):
@@ -283,10 +291,11 @@ class MainFrame(wx.Frame):
                   "Entrée va à la correction, Échap revient à la liste.", (
                       (c.liste, c.focus_liste), (c.droite, c.focus_correction)))
 
-        self.audit_panel = AuditPanel(v.livre, on_juger=self._sur_jugement)
-        v.AddPage(self.audit_panel, "À juger",
-                  "Ce que seule une personne peut dire.", (
-                      (self.audit_panel, self.audit_panel.focus_liste),))
+        self.audit_panel = a = AuditPanel(v.livre, on_juger=self._consigner)
+        v.AddPage(a, "À juger",
+                  "Ce que seule une personne peut dire. Entrée va au verdict, "
+                  "Échap revient à la liste.", (
+                      (a.liste, a.focus_liste), (a.droite, a.focus_verdict)))
 
         page = self._creer_structure(v.livre)
         v.AddPage(page, "Structure",
@@ -337,8 +346,8 @@ class MainFrame(wx.Frame):
             on_menu=self._menu_contextuel,
         )
         self.droite = wx.SplitterWindow(splitter, style=wx.SP_LIVE_UPDATE)
-        self.droite.SetMinimumPaneSize(120)
-        self.droite.SetSashGravity(0.6)
+        self.droite.SetMinimumPaneSize(self.FromDIP(160))
+        self.droite.SetSashGravity(0.5)
         self.apercu = ApercuPanel(self.droite)
         self.apercu.Hide()
         self.props_panel = PropertiesPanel(
@@ -351,10 +360,13 @@ class MainFrame(wx.Frame):
             on_artefact=self._rendre_decoratif,
         )
         self.droite.Initialize(self.props_panel)
-        theme.partager(self.droite, 0.66)
+        self._apercu_voulu = False
+        self._ajuster_apercu = theme.deux_colonnes(
+            self.droite, self.props_panel, self.apercu, 0.54,
+            lambda: self._apercu_voulu, 440)
         splitter.SplitVertically(self.tree_panel, self.droite)
         splitter.SetMinimumPaneSize(220)
-        theme.partager(splitter)
+        theme.partager(splitter, 0.36)
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(splitter, 1, wx.EXPAND)
         page.SetSizer(s)
@@ -399,33 +411,39 @@ class MainFrame(wx.Frame):
     def _sur_vue(self, vue):
         if vue == LECTURE:
             self._charger_lecture()
+        elif vue == DOCUMENT:
+            self._charger_fil()
 
     # ------------------------------------------------- ce qu'il reste à faire
     def _conseil(self):
-        """(phrase, bouton, action) : ce qui est le plus utile maintenant."""
+        """(constat, conseil, bouton, action) : le plus utile maintenant."""
         nb = len(self._rapport.problemes)
         a_juger = self.audit_panel.a_juger
         if not self._rapport.est_balise:
-            return ("Ce document n'est pas balisé : un lecteur d'écran n'y "
-                    "trouve ni titres, ni images, ni tableaux.",
+            return ("Ce document n'est pas balisé",
+                    "Un lecteur d'écran n'y trouve ni titres, ni images, ni "
+                    "tableaux.",
                     "Créer le balisage…",
                     lambda: self._sur_creer_balisage(None))
         if nb:
-            return ("Chaque problème se corrige sur place, du plus grave au "
+            return (f"{nb} problème{'s' if nb > 1 else ''} à corriger",
+                    "Chaque problème se corrige sur place, du plus grave au "
                     "moins grave.",
                     f"Corriger les {nb} problèmes" if nb > 1
                     else "Corriger le dernier problème",
                     lambda: self.aller(CORRIGER))
         if a_juger:
-            return ("Plus rien à corriger parmi les contrôles effectués. Le "
+            return ("À vous de juger",
+                    "Plus rien à corriger parmi les contrôles effectués. Le "
                     "reste demande votre avis.",
                     f"Juger {a_juger} critère{'s' if a_juger > 1 else ''}",
                     lambda: self.aller(JUGER))
         if self._modifie:
-            return ("Tout est corrigé et jugé. Votre travail n'est pas "
+            return ("Prêt à enregistrer",
+                    "Tout est corrigé et jugé. Votre travail n'est pas "
                     "encore enregistré.", "Enregistrer sous…",
                     lambda: self._sur_enregistrer_sous(None))
-        return ("Tout est corrigé, jugé et enregistré.",
+        return ("Prêt à livrer", "Tout est corrigé, jugé et enregistré.",
                 "Valider et livrer", lambda: self.aller(LIVRER))
 
     def _maj_vues(self):
@@ -467,20 +485,20 @@ class MainFrame(wx.Frame):
             self.lecture_panel.charger(self.corrections.lignes_de_lecture())
             self._lecture_a_jour = True
 
+    def _charger_fil(self):
+        if not self._fil_a_jour:
+            self.document_panel.montrer_page(
+                self.doc.chemin, *self.corrections.fil_de_lecture())
+            self._fil_a_jour = True
+
     def _sur_apercu(self, event):
         reglages.ecrire("apercu", event.IsChecked())
         self._montrer_apercu(event.IsChecked())
 
     def _montrer_apercu(self, montrer):
-        if montrer == self.droite.IsSplit():
-            return
-        if montrer:
-            self.droite.SplitHorizontally(
-                self.props_panel, self.apercu,
-                self.droite.GetClientSize().height * 2 // 3)
-            self._situer(self.props_panel._noeud)
-        else:
-            self.droite.Unsplit(self.apercu)
+        self._apercu_voulu = montrer
+        self._ajuster_apercu()
+        self._situer(self.props_panel._noeud)
 
     def _situer(self, noeud):
         if self.droite.IsSplit():
@@ -595,6 +613,9 @@ class MainFrame(wx.Frame):
     def _charger_audit(self):
         self.audit_panel.charger_rapport(self._rapport, self.doc.validations)
         self.corriger_panel.charger(self._rapport.problemes, self.doc.chemin)
+        self._fil_a_jour = False
+        if self.vues.GetSelection() == DOCUMENT:
+            self._charger_fil()
         self._maj_vues()
 
     def _verdict_actuel(self):
@@ -618,10 +639,6 @@ class MainFrame(wx.Frame):
         """veraPDF vient de répondre : ses échecs rejoignent l'audit."""
         self._recalculer_audit()
 
-    def _sur_jugement(self, cle, question, details):
-        self._juger(cle, question, details)
-        self.audit_panel.liste.SetFocus()
-
     def _juger(self, cle, question, details):
         """L'auditeur se prononce sur un critère, ou sur tout le document."""
         from .jugement_dialog import JugementDialog
@@ -631,7 +648,11 @@ class MainFrame(wx.Frame):
                             validations.auditeur) as dlg:
             if dlg.ShowModal() != wx.ID_OK:
                 return
-            verdict, commentaire, auditeur = dlg.resultat()
+            self._consigner(cle, *dlg.resultat())
+
+    def _consigner(self, cle, verdict, commentaire, auditeur):
+        """Garde le jugement, sur le disque aussi, et refait l'audit."""
+        validations = self.doc.validations
         if auditeur != validations.auditeur:
             validations.auditeur = auditeur
             reglages.ecrire("auditeur", auditeur)
@@ -942,7 +963,7 @@ class MainFrame(wx.Frame):
         if not balisage.est_balise(self.doc._pdf):
             wx.MessageBox(
                 "Ce document n'est pas balisé. Créez d'abord le balisage "
-                "(menu Outils).",
+                "(menu Corriger).",
                 "Document non balisé", wx.OK | wx.ICON_INFORMATION)
             return
         if not self._qualifier_graphiques():

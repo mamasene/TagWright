@@ -128,9 +128,11 @@ L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERF
 
 - [x] Corriger un problème sur place, puis passer au suivant (vue « À corriger », F3). Reste à l'essayer avec un lecteur d'écran.
 - [x] Remplacer les onglets par une liste de vues ; accueil et documents récents. Reste à l'essayer avec un lecteur d'écran.
-- [ ] Juger les critères un par un ; une seule boîte pour livrer.
+- [x] Juger les critères un par un (verdicts sous la liste) ; une seule vue pour livrer.
 - [x] Nouvel aspect, avec prise en charge du contraste élevé (lu au démarrage). Reste le thème sombre.
-- [ ] Ranger les menus, puis faire essayer par trois auditeurs.
+- [x] Ranger les menus : « Corriger » et « Vérifier » remplacent « Outils ».
+- [x] Un aspect propre à TagWright : le fil de lecture, montré sur la vraie page.
+- [ ] Faire essayer par trois auditeurs.
 
 ## Étape 5. Version 1.0 et vie du projet
 

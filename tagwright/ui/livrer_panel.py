@@ -21,7 +21,6 @@ class LivrerPanel(wx.Panel):
         self.b_exporter = wx.Button(self, label="Exporter le rapport…")
         for bouton, action in ((self.b_enregistrer, enregistrer),
                                (self.b_exporter, exporter)):
-            bouton.SetMinSize(self.FromDIP(wx.Size(-1, 34)))
             bouton.Bind(wx.EVT_BUTTON, lambda _e, a=action: a(None))
             ligne.Add(bouton, 0, wx.RIGHT, 8)
         s.Add(ligne, 0, wx.LEFT | wx.RIGHT, 8)

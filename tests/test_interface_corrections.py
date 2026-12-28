@@ -1,4 +1,4 @@
-"""Menus Structure et Outils, dialogues de correction, lecture et aperçu."""
+"""Menus Structure et Corriger, dialogues de correction, lecture et aperçu."""
 import threading
 import time
 from collections import Counter
@@ -555,3 +555,108 @@ def test_couleurs_du_theme_lisibles():
             assert contraste.rapport(
                 contraste.lire_hexa(getattr(theme, nom)),
                 contraste.lire_hexa(fond)) >= 4.5
+    for fond in (theme.PETROLE, theme.PETROLE_CLAIR):
+        for nom in ("PAGE", "AMBRE"):
+            assert contraste.rapport(
+                contraste.lire_hexa(getattr(theme, nom)),
+                contraste.lire_hexa(fond)) >= 4.5
+    assert contraste.rapport(contraste.lire_hexa(theme.GRIS),
+                             contraste.lire_hexa(theme.MARGE)) >= 4.5
+
+
+# ------------------------------------------------------------------ dessin
+
+def test_fil_de_lecture(ouvrir):
+    f = ouvrir()
+    page, etapes = f.corrections.fil_de_lecture()
+    assert page == 0
+    assert [e.numero for e in etapes] == list(range(1, len(etapes) + 1))
+    assert etapes[0].nom.startswith("Titre")
+    assert {e.nom for e in etapes[1:]} == {"Paragraphe"}
+    # L'ordre est celui de l'arbre, pas celui de la page.
+    _choisir(f, 1)
+    f.corrections.deplacer(False)
+    hauts = [e.boite[3] for e in f.corrections.fil_de_lecture()[1]]
+    assert hauts != sorted(hauts, reverse=True)
+    # Le panneau suit, sans attendre une ouverture.
+    from tagwright.ui.vues import DOCUMENT
+    f.aller(DOCUMENT)
+    assert [e.boite[3] for e in f.document_panel.fil._etapes] == hauts
+
+
+def test_fil_sans_balise(ouvrir):
+    f = ouvrir(baliser=False)
+    assert f.corrections.fil_de_lecture() == (0, [])
+    assert "sans aucune balise" in f.document_panel.legende.GetLabel()
+
+
+def _demander_dessin(controle, etape, ligne=0):
+    """Ce que fait Windows avant de dessiner ; rend la réponse."""
+    import ctypes
+    from tagwright.ui import dessin
+    dc = wx.ClientDC(controle)
+    d = dessin._Demande()
+    d.entete.fenetre = controle.GetHandle()
+    d.entete.code = dessin._NM_CUSTOMDRAW
+    d.etape, d.hdc, d.ligne = etape, dc.GetHandle(), ligne
+    d.rect.right, d.rect.bottom = 200, 40
+    envoyer = ctypes.windll.user32.SendMessageW
+    envoyer.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t,
+                        ctypes.c_void_p]
+    return envoyer(controle.GetParent().GetHandle(), dessin._WM_NOTIFY, 0,
+                   ctypes.addressof(d))
+
+
+def test_controles_peints(ouvrir, monkeypatch):
+    from tagwright.ui import dessin
+    f = ouvrir()
+    vues, bouton = f.vues.liste, f.document_panel.b_agir
+    assert _demander_dessin(vues, dessin._AVANT) == dessin._DEMANDER_LIGNES
+    for rang in range(vues.GetItemCount()):
+        assert _demander_dessin(vues, dessin._AVANT_LIGNE, rang) \
+            == dessin._DEJA_FAIT
+    assert _demander_dessin(bouton, dessin._AVANT) == dessin._DEJA_FAIT
+    # Un dessin qui échoue rend la main à Windows, sans rien casser.
+    _, _, par_ligne = dessin._peints[bouton.GetHandle()]
+    monkeypatch.setitem(dessin._peints, bouton.GetHandle(),
+                        (bouton, lambda *a: 1 / 0, par_ligne))
+    assert _demander_dessin(bouton, dessin._AVANT) != dessin._DEJA_FAIT
+
+
+def test_lettre_soulignee():
+    from tagwright.ui.dessin import touche
+    assert touche("Appli&quer") == ("Appliquer", 5)
+    assert touche("Tom && &Co") == ("Tom & Co", 6)
+    assert touche("Fermer") == ("Fermer", -1)
+
+
+def test_petite_fenetre(ouvrir):
+    """Rien n'est écrasé dans la plus petite fenêtre permise."""
+    from tagwright.ui.vues import CORRIGER, JUGER
+    f = ouvrir()
+    f.Show()
+    f.SetSize(f.GetMinSize())
+    for vue, p in ((CORRIGER, f.corriger_panel), (JUGER, f.audit_panel)):
+        f.aller(vue)
+        for _ in range(3):
+            _laisser_faire()
+        assert p.liste.GetSize().height >= f.FromDIP(70)
+        assert p.detail.GetSize().height >= f.FromDIP(70)
+        dernier = max(c.GetScreenRect().Bottom for c in _descendants(p)
+                      if isinstance(c, wx.Button) and c.IsShownOnScreen())
+        assert dernier <= p.GetScreenRect().Bottom
+
+
+def test_echap_quitte_les_verdicts(ouvrir, monkeypatch):
+    from tagwright.ui.vues import JUGER
+    f = ouvrir()
+    p = f.audit_panel
+    f.vues.SetSelection(JUGER)
+    vus = []
+    monkeypatch.setattr(p, "focus_liste", lambda: vus.append(1))
+    monkeypatch.setattr(wx.Window, "FindFocus",
+                        staticmethod(lambda: p.verdicts["conforme"]))
+    e = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    e.SetKeyCode(wx.WXK_ESCAPE)
+    p.ProcessEvent(e)
+    assert vus == [1]

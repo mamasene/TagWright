@@ -57,8 +57,10 @@ document ouvert.
   alternatif et les problèmes de l'élément sélectionné.
 
 **Vue À juger** (Ctrl+3) : une liste, et deux contenus au choix dans « Afficher » :
-- **Critères à juger** : les critères du RAPDF 1.1. Entrée ouvre une boîte où
-  vous donnez votre verdict, un commentaire et, si vous voulez, votre nom ;
+- **Critères à juger** : les critères du RAPDF 1.1. Entrée va aux
+  verdicts : « Conforme », « Non conforme », « Non applicable ». En choisir un
+  l'enregistre et passe au critère suivant ; Échap revient à la liste. Juste
+  avant, deux champs : un commentaire et, si vous voulez, votre nom ;
 - **Tous les contrôles automatiques**, avec leur état : conforme, non conforme,
   à vérifier, non applicable ou non testé.
 
@@ -114,7 +116,7 @@ Le marqueur de problème et l'audit se mettent à jour aussitôt.
 saisie, ces touches agissent sur votre frappe. Les champs de la vue
 Document ne font pas partie de cet historique.
 
-**Aide pour les images en série** : « Outils > Figure suivante sans texte
+**Aide pour les images en série** : « Corriger > Figure suivante sans texte
 alternatif » (Ctrl+G) saute directement à la prochaine image non décrite ;
 Ctrl+E place le focus sur le champ texte alternatif. Pour un document comme
 un catalogue plein d'images, on enchaîne ainsi Ctrl+G, saisie, Appliquer,
@@ -269,7 +271,7 @@ pour rafraîchir les localisations.
 
 ## Corriger les types de structure non standard (clause 7.1)
 
-Menu Outils → « Corriger les types non standard (rôles) ». Ce dialogue liste
+Menu Corriger → « Corriger les types non standard (rôles) ». Ce dialogue liste
 les types de structure non standard utilisés dans le document qui ne sont pas
 reliés à un type standard (ce que veraPDF signale sous la clause 7.1). Pour
 chacun, vous choisissez le type standard correspondant ; TagWright l'inscrit
@@ -284,7 +286,7 @@ pour confirmer.
 
 ## Créer le balisage d'un PDF non balisé (expérimental)
 
-Menu Outils → « Créer le balisage (expérimental) ».
+Menu Corriger → « Créer le balisage (expérimental) ».
 
 1. TagWright demande la **langue** si les métadonnées ne l'indiquent pas. Il ne
    la suppose jamais.
@@ -316,7 +318,7 @@ Selon l'état du document :
 
 ## Créer les listes, les liens et les signets
 
-Trois commandes du menu Outils, à utiliser une fois le document balisé :
+Trois commandes du menu Corriger, à utiliser une fois le document balisé :
 
 - **Créer les listes et sommaires** : TagWright propose les suites de paragraphes
   qui commencent par une puce ou un numéro. Espace accepte ou refuse chacune.
@@ -330,7 +332,7 @@ Trois commandes du menu Outils, à utiliser une fois le document balisé :
 
 ## Décider des images et des éléments décoratifs
 
-Menu Outils → « Images et éléments décoratifs ». Ce dialogue s'ouvre aussi à la
+Menu Corriger → « Images et éléments décoratifs ». Ce dialogue s'ouvre aussi à la
 fin du balisage.
 
 La norme PDF/UA (clause 7.1) exige que **tout** le contenu d'une page soit
@@ -365,7 +367,7 @@ Le taux de conformité n'est calculé que lorsque tous les critères sont jugés
 
 ## Corriger les tableaux
 
-Menu Outils → « Corriger les tableaux ».
+Menu Corriger → « Corriger les tableaux ».
 
 Un tableau accessible suppose que chaque cellule de données puisse être
 rattachée à ses en-têtes. Cela demande que les cellules d'en-tête soient
@@ -405,7 +407,7 @@ signification pour un lecteur d'écran.
 
 ## Créer les tableaux non balisés
 
-Menu Outils → « Créer les tableaux non balisés ».
+Menu Corriger → « Créer les tableaux non balisés ».
 
 Beaucoup de documents comportent des tableaux à l'écran — des données
 alignées en lignes et colonnes — sans qu'aucune structure Table ne les

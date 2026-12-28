@@ -9,6 +9,8 @@ Les nœuds porteurs d'un problème (figure sans alt, saut de titre) sont
 marqués pour être repérables au son comme à l'œil.
 """
 
+import sys
+
 import wx
 from . import theme
 from .a11y import indiquer, set_accessible_name
@@ -121,6 +123,14 @@ class TagTreePanel(wx.Panel):
         if data is not None and self._on_selection_changed:
             self._on_selection_changed(data)
         event.Skip()
+        wx.CallAfter(self._montrer_le_debut)
+
+    def _montrer_le_debut(self):
+        """Un élément au texte long ferait glisser l'arbre vers la droite."""
+        if self and sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.SendMessageW(
+                ctypes.c_void_p(self.tree.GetHandle()), 0x114, 6, 0)
 
     def _sur_menu(self, event):
         if event.GetItem().IsOk():
