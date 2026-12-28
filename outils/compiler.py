@@ -13,13 +13,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RACINE)
 
 from tagwright import __version__  # noqa: E402
 
-TRAVAIL = os.path.join(RACINE, "build", "windows")
+TRAVAIL = os.path.join(tempfile.gettempdir(), "tagwright-compilation")
 SORTIE = os.path.join(RACINE, "dist")
 # Les bibliothèques livrées avec le programme : leurs licences le suivent.
 LIVREES = ("wxPython", "pikepdf", "pypdfium2", "pdfminer.six", "Pillow",
