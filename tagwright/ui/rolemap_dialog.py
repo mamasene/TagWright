@@ -8,7 +8,8 @@ l'auditeur ; le dialogue propose une suggestion mais ne l'impose pas.
 
 import wx
 from ..core import rolemap
-from .a11y import indiquer, set_accessible_name
+from . import theme
+from .a11y import boite, indiquer, set_accessible_name
 
 
 class RoleMapDialog(wx.Dialog):
@@ -52,6 +53,7 @@ class RoleMapDialog(wx.Dialog):
         sizer.Add(ligne, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
 
         self.SetSizer(sizer)
+        theme.habiller(self)
 
     def _remplir(self):
         rm = rolemap.lire_role_map(self._pdf)
@@ -107,12 +109,12 @@ class RoleMapDialog(wx.Dialog):
                     applique.append(f"{type_source} → {sel}")
                     self._modifie = True
                 except Exception as e:
-                    wx.MessageBox(
+                    boite(
                         f"Impossible de mapper « {type_source} » : {e}",
                         "Erreur", wx.OK | wx.ICON_ERROR,
                     )
         if applique:
-            wx.MessageBox(
+            boite(
                 "Correspondances ajoutées :\n\n" + "\n".join(applique) +
                 "\n\nEnregistrez le document (Ctrl+S ou Ctrl+Maj+S), puis "
                 "relancez la validation veraPDF pour confirmer.",

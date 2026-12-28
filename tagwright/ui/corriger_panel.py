@@ -17,6 +17,7 @@ from .a11y import (
     announce, indiquer, set_accessible_name, touche_repetee)
 from .apercu_panel import ApercuPanel
 from .metadata_panel import LANGUES_SUGGEREES
+from .repos import Repos
 
 _CB_GETDROPPEDSTATE = 0x157
 
@@ -35,6 +36,7 @@ class CorrigerPanel(wx.Panel):
         self._problemes = []
         self._cles = []
         self._courant = None         # Probleme affiché à droite
+        self._montre = None          # le même, si la fiche est à jour
         self._remede = remedes.Remede(remedes.AUCUN)
 
         s = wx.BoxSizer(wx.VERTICAL)
@@ -70,8 +72,9 @@ class CorrigerPanel(wx.Panel):
         for i, (nom, largeur) in enumerate((
                 ("Problème", 240), ("Où", 150), ("Gravité", 110))):
             self.liste.InsertColumn(i, nom, width=self.FromDIP(largeur))
-        theme.rangees(self.liste, 32)
+        theme.rangees(self.liste)
         theme.etirer(self.liste, 0)
+        self.repos = Repos(self.liste, self._afficher)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED,
                         lambda _e: self.focus_correction())
@@ -131,6 +134,7 @@ class CorrigerPanel(wx.Panel):
     def charger(self, problemes, chemin):
         """Remplit la liste ; le problème choisi le reste s'il existe encore."""
         cle = self._cle_choisie()
+        self._montre = None              # tout peut avoir changé
         self._problemes = sorted(
             problemes, key=lambda p: (p.categorie != ERREUR, p.priorite))
         self._cles = _cles(self._problemes)
@@ -168,12 +172,14 @@ class CorrigerPanel(wx.Panel):
 
     def _sur_selection(self, event):
         i = event.GetIndex()
-        if 0 <= i < len(self._problemes) \
-                and self._problemes[i] is not self._courant:
-            self._afficher(self._problemes[i])
+        if 0 <= i < len(self._problemes):
+            self.repos.demander(self._problemes[i])
 
     def _afficher(self, p):
-        self._courant = p
+        self.repos.annuler()
+        if p is not None and p is self._courant and p is self._montre:
+            return
+        self._courant = self._montre = p
         r = self._remede = self._actions.remede(p) if p is not None \
             else remedes.Remede(remedes.AUCUN)
         genre = r.genre
@@ -243,6 +249,7 @@ class CorrigerPanel(wx.Panel):
         (self.liste if self._problemes else self.detail).SetFocus()
 
     def focus_correction(self):
+        self.repos.finir()
         c = self._controle()
         c.SetFocus()
         if c is self.texte:
@@ -396,7 +403,7 @@ def _bilan(surs, a_verifier) -> str:
     return ", ".join(b for b in (
         f"{surs} erreur{s} certaine{s}" if surs else "",
         f"{a_verifier} point{'s' if a_verifier > 1 else ''} à vérifier"
-        if a_verifier else "") if b) + "."
+        if a_verifier else "") if b)
 
 
 def _gravite(p) -> str:

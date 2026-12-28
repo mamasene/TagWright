@@ -11,6 +11,7 @@ from pathlib import Path
 import wx
 
 from .. import __version__
+from ..core.mots import accorder
 from ..core.document import Document, DocumentError
 from ..core import contraste, reglages
 from ..core.regles import BLOQUANT
@@ -25,7 +26,7 @@ from .audit_panel import AuditPanel
 from .contrastes_dialog import ContrastesPanel
 from .corriger_panel import CorrigerPanel
 from .verapdf_panel import VeraPDFPanel
-from .a11y import announce, indiquer
+from .a11y import boite, announce, indiquer
 from .apercu_panel import ApercuPanel
 from .attente import executer_avec_attente
 from .corrections import Corrections
@@ -120,6 +121,9 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_CLOSE, self._sur_fermeture_fenetre)
         self.SetDropTarget(_Depot(self.ouvrir_chemin))
         wx.CallAfter(self._focus_de_depart)
+
+    def SetStatusText(self, texte, *args):
+        super().SetStatusText(accorder(texte), *args)
 
     # ------------------------------------------------------------------ menus
     def _construire_menus(self):
@@ -294,30 +298,27 @@ class MainFrame(wx.Frame):
 
         page = self._creer_structure(v.livre)
         v.AddPage(page, "Structure",
-                  "L'arbre que parcourt un lecteur d'écran.", (
+                  "L'arbre que parcourt un lecteur d'écran", (
                       (self.tree_panel, self.tree_panel.focus_tree),
                       (self.droite, self.props_panel.focus_premier)))
 
         self.lecture_panel = LecturePanel(
             v.livre, on_aller_au_noeud=self._aller_au_noeud)
         v.AddPage(self.lecture_panel, "Lecture",
-                  "Ce que dit un lecteur d'écran, dans l'ordre. Entrée va à "
-                  "l'élément dans l'arbre.", (
+                  "Ce que dit un lecteur d'écran, dans l'ordre", (
                       (self.lecture_panel, self.lecture_panel.texte.SetFocus),
                   ))
 
         self.couleurs_panel = ContrastesPanel(
             v.livre, self.corrections.aller_a_la_mesure)
-        v.AddPage(self.couleurs_panel, "Couleurs",
-                  "Le contraste de chaque texte avec son fond.", (
+        v.AddPage(self.couleurs_panel, "Couleurs", zones=(
                       (self.couleurs_panel, self.couleurs_panel.focus_premier),
                   ))
 
         self.livrer_panel = LivrerPanel(
             v.livre, self._creer_verapdf, self._sur_enregistrer_sous,
             self._sur_rapport_audit, self.aller)
-        v.AddPage(self.livrer_panel, "Livrer",
-                  "Entrée, sur une ligne, va là où la finir.", (
+        v.AddPage(self.livrer_panel, "Livrer", zones=(
                       (self.livrer_panel, self.livrer_panel.focus_liste),))
         v.habiller()
         v.ouvert(False)
@@ -532,8 +533,6 @@ class MainFrame(wx.Frame):
             if self.doc.est_ouvert else False
         self.props_panel.afficher(noeud, est_valide=est_valide)
         self._situer(noeud)
-        role = getattr(noeud, "role", "")
-        self.SetStatusText(f"Sélection : {role}")
 
     def _sur_ouvrir(self, event):
         if not self._verifier_modifs_avant_action():
@@ -557,7 +556,7 @@ class MainFrame(wx.Frame):
         try:
             self.doc.ouvrir(chemin)
         except DocumentError as e:
-            wx.MessageBox(str(e), "Erreur d'ouverture", wx.OK | wx.ICON_ERROR)
+            boite(str(e), "Erreur d'ouverture", wx.OK | wx.ICON_ERROR)
             return
 
         # Le verdict veraPDF du document précédent ne vaut pas pour celui-ci.
@@ -580,7 +579,7 @@ class MainFrame(wx.Frame):
         )
         wx.CallAfter(announce, f"PDF ouvert. {_a_traiter(nb)}.")
         if self.doc.validations.fichier_modifie:
-            wx.MessageBox(
+            boite(
                 "Ce PDF a changé depuis vos derniers jugements. Ils sont "
                 "conservés, mais marqués « à revoir » : ils ne comptent plus "
                 "tant que vous ne les avez pas confirmés.",
@@ -668,7 +667,7 @@ class MainFrame(wx.Frame):
         try:
             self.doc.enregistrer_validations()
         except OSError as e:
-            wx.MessageBox(
+            boite(
                 f"Votre jugement n'a pas pu être enregistré à côté du PDF : "
                 f"{e}\n\nIl reste valable tant que le document est ouvert.",
                 "Jugement non enregistré", wx.OK | wx.ICON_WARNING)
@@ -719,13 +718,13 @@ class MainFrame(wx.Frame):
             )
             rapport_audit.enregistrer(donnees, chemin)
         except Exception as e:
-            wx.MessageBox(f"L'export du rapport a échoué : {e}",
+            boite(f"L'export du rapport a échoué : {e}",
                           "Erreur", wx.OK | wx.ICON_ERROR)
             return
 
         nb_err = len(donnees["erreurs"])
         nb_ver = len(donnees["a_verifier"])
-        wx.MessageBox(
+        boite(
             f"Rapport enregistré :\n{chemin}\n\n"
             f"Il récapitule {nb_err} erreur(s) certaine(s) et {nb_ver} "
             f"point(s) à vérifier. {donnees['couverture'].a_juger} critère(s) "
@@ -750,7 +749,7 @@ class MainFrame(wx.Frame):
 
         trouves = mod_tableaux.trouver_tableaux(self._rapport.racine)
         if not trouves:
-            wx.MessageBox(
+            boite(
                 "Ce document ne contient aucun tableau balisé.\n\n"
                 "Si le document comporte visuellement des tableaux mais "
                 "qu'aucun n'apparaît ici, c'est qu'ils ne sont pas balisés "
@@ -775,10 +774,10 @@ class MainFrame(wx.Frame):
                         obj = None
                 if obj is not None:
                     infos = mod_tableaux.decrire_tableau(obj)
-                    libelles.append(
+                    libelles.append(accorder(
                         f"Tableau {i} — {infos['lignes']} ligne(s), "
                         f"{infos['colonnes']} colonne(s), "
-                        f"{infos['th_sans_scope']} en-tête(s) sans portée")
+                        f"{infos['th_sans_scope']} en-tête(s) sans portée"))
                 else:
                     libelles.append(f"Tableau {i}")
             with wx.SingleChoiceDialog(
@@ -817,7 +816,7 @@ class MainFrame(wx.Frame):
                 self, f"{libelle} et contrôle de chaque page…", travail)
         except Exception as e:
             self._recharger_structure()
-            wx.MessageBox(
+            boite(
                 f"{e}\n\nVotre document n'a pas été modifié.",
                 "Opération annulée", wx.OK | wx.ICON_ERROR)
             return False, None
@@ -940,11 +939,11 @@ class MainFrame(wx.Frame):
                 self, "Audit des documents du dossier…",
                 lambda: lots.auditer([source], sortie))
         except (lots.LotError, OSError) as e:
-            wx.MessageBox(str(e), "Audit impossible", wx.OK | wx.ICON_ERROR)
+            boite(str(e), "Audit impossible", wx.OK | wx.ICON_ERROR)
             return
         r = donnees["resume"]
         index = os.path.join(sortie, "index.html")
-        if wx.MessageBox(
+        if boite(
                 f"{r['documents']} document(s) audité(s) : "
                 f"{r['avec_erreurs']} avec des erreurs certaines, "
                 f"{r['echecs']} en échec.\n\nOuvrir le tableau de bord dans "
@@ -965,13 +964,13 @@ class MainFrame(wx.Frame):
             return
         from ..core import balisage
         if not balisage.est_balise(self.doc._pdf):
-            wx.MessageBox(
+            boite(
                 "Ce document n'est pas balisé. Créez d'abord le balisage "
                 "(menu Corriger).",
                 "Document non balisé", wx.OK | wx.ICON_INFORMATION)
             return
         if not self._qualifier_graphiques():
-            wx.MessageBox(
+            boite(
                 "Toutes les images et tous les tracés que TagWright sait lire "
                 "sont déjà balisés ou déclarés décoratifs.\n\n"
                 "Pour rendre décorative une image déjà balisée, sélectionnez-"
@@ -995,7 +994,7 @@ class MainFrame(wx.Frame):
             "Qualifier les images et tracés",
             lambda pdf: balisage.qualifier_graphiques(pdf, decisions))
         if reussi:
-            wx.MessageBox(
+            boite(
                 f"{r['figures']} figure(s) ajoutée(s) à l'arbre, à décrire : "
                 "Ctrl+G passe de l'une à l'autre.\n"
                 f"{r['artefacts']} élément(s) décoratif(s).",
@@ -1011,7 +1010,7 @@ class MainFrame(wx.Frame):
 
         etat = balisage.etat_balisage(self.doc._pdf)
         if etat["contenu_balise"] and etat["nb_titres"] == 0:
-            rep = wx.MessageBox(
+            rep = boite(
                 f"Ce document est balisé ({etat['nb_elements']} éléments), "
                 "mais sans aucun titre. Un lecteur d'écran ne peut donc pas "
                 "naviguer de section en section.\n\n"
@@ -1024,7 +1023,7 @@ class MainFrame(wx.Frame):
             return
         if etat["contenu_balise"] \
                 and etat["pages_marquees"] == etat["total_pages"]:
-            wx.MessageBox(
+            boite(
                 f"Ce document est déjà balisé : {etat['nb_elements']} "
                 f"élément(s), dont {etat['nb_titres']} titre(s).\n\n"
                 "Pour l'améliorer, utilisez la vue Structure et l'audit.",
@@ -1032,7 +1031,7 @@ class MainFrame(wx.Frame):
             return
 
         reste = etat["total_pages"] - etat["pages_marquees"]
-        rep = wx.MessageBox(
+        rep = boite(
             f"{reste} page(s) sur {etat['total_pages']} ne sont pas balisées."
             "\n\n"
             "TagWright va regrouper leur texte en paragraphes et proposer des "
@@ -1085,7 +1084,7 @@ class MainFrame(wx.Frame):
             return
 
         if r["modifies"] == 0:
-            wx.MessageBox(
+            boite(
                 "Aucun titre n'a pu être détecté. Le document utilise "
                 "peut-être une taille de police uniforme, auquel cas la "
                 "détection automatique ne peut rien déduire.\n\n"
@@ -1100,7 +1099,7 @@ class MainFrame(wx.Frame):
                            if x in r["roles"])
         corres = ", ".join(f"{t} pt → {ro}" for t, ro
                            in sorted(r["niveaux"].items(), reverse=True))
-        wx.MessageBox(
+        boite(
             f"{r['modifies']} élément(s) requalifié(s) en titre.\n\n"
             f"Structure obtenue : {detail}.\n\n"
             f"Détection par taille de police : corps à {r['corps']} pt ; "
@@ -1145,7 +1144,7 @@ class MainFrame(wx.Frame):
                                     for n, raison in r["refus"][:10]))
             if len(r["refus"]) > 10:
                 message += f"\net {len(r['refus']) - 10} autre(s)."
-        wx.MessageBox(message, "Balisage du texte",
+        boite(message, "Balisage du texte",
                       wx.OK | wx.ICON_INFORMATION)
         self._qualifier_graphiques()
 
@@ -1200,7 +1199,7 @@ class MainFrame(wx.Frame):
         if not self.doc.est_ouvert or not self.doc.chemin:
             return None
         if self._modifie:
-            rep = wx.MessageBox(
+            rep = boite(
                 "Des modifications ne sont pas enregistrées. veraPDF "
                 "validera la DERNIÈRE version enregistrée sur le disque, pas "
                 "vos changements en cours.\n\nValider quand même l'état "
@@ -1290,7 +1289,7 @@ class MainFrame(wx.Frame):
         try:
             avertissements = self.doc.enregistrer_sous(chemin)
         except DocumentError as e:
-            wx.MessageBox(str(e), "Erreur", wx.OK | wx.ICON_ERROR)
+            boite(str(e), "Erreur", wx.OK | wx.ICON_ERROR)
             return
         # Le PDF a été rouvert depuis le nouveau fichier : l'arbre et le
         # rapport pointaient sur l'ancien objet pikepdf (désormais fermé).
@@ -1306,7 +1305,7 @@ class MainFrame(wx.Frame):
         if not self.doc.est_ouvert:
             self._dire_aucun_doc()
             return
-        reponse = wx.MessageBox(
+        reponse = boite(
             f"Remplacer le fichier d'origine ?\n\n"
             f"{self.doc.nom_fichier}\n\n"
             "La version précédente sera conservée à côté, avec l'extension "
@@ -1320,7 +1319,7 @@ class MainFrame(wx.Frame):
         try:
             avertissements = self.doc.ecraser_original()
         except DocumentError as e:
-            wx.MessageBox(str(e), "Erreur", wx.OK | wx.ICON_ERROR)
+            boite(str(e), "Erreur", wx.OK | wx.ICON_ERROR)
             return
         self._recharger_rapport_apres_sauvegarde()
         self._modifie = False
@@ -1354,7 +1353,7 @@ class MainFrame(wx.Frame):
         self.SetStatusText("PDF fermé.")
 
     def _sur_apropos(self, event):
-        wx.MessageBox(
+        boite(
             "TagWright\n"
             "Éditeur de PDF accessible, pensé pour NVDA dès le départ.\n\n"
             f"Version {__version__}. Le parcours guidé (F4) mène de "
@@ -1390,7 +1389,7 @@ class MainFrame(wx.Frame):
     def _verifier_modifs_avant_action(self) -> bool:
         if not self._modifie:
             return True
-        return wx.MessageBox(
+        return boite(
             "Des modifications n'ont pas été enregistrées.\n\n"
             "Continuer et les perdre ?",
             "Modifications non enregistrées",
@@ -1413,11 +1412,11 @@ class MainFrame(wx.Frame):
 
     def _dire_avertissements(self, avertissements):
         if avertissements:
-            wx.MessageBox("\n\n".join(avertissements), "Avertissement",
+            boite("\n\n".join(avertissements), "Avertissement",
                           wx.OK | wx.ICON_WARNING)
 
     def _dire_aucun_doc(self):
-        wx.MessageBox("Aucun PDF n'est ouvert.", "Information",
+        boite("Aucun PDF n'est ouvert.", "Information",
                       wx.OK | wx.ICON_INFORMATION)
 
 

@@ -7,6 +7,7 @@ lue par le lecteur d'écran, sans dépendre d'une case à cocher.
 
 import wx
 
+from . import theme
 from .a11y import announce, set_accessible_name
 
 FIGURE = "Figure à décrire"
@@ -67,6 +68,7 @@ class GraphiquesDialog(wx.Dialog):
         bas.Realize()
         s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         self.SetSizer(s)
+        theme.habiller(self)
 
         self.liste.Bind(wx.EVT_KEY_DOWN, self._sur_touche)
         if self._rangs:

@@ -2,6 +2,7 @@
 
 import wx
 
+from . import theme
 from .a11y import set_accessible_name
 
 
@@ -49,6 +50,7 @@ class GroupeDialog(wx.Dialog):
         bas.Realize()
         s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        theme.habiller(self)
         self.nombre.Bind(wx.EVT_SPINCTRL, lambda _e: self._remplir())
         self.nombre.Bind(wx.EVT_TEXT, lambda _e: self._remplir())
         self._remplir()

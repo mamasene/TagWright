@@ -10,6 +10,8 @@ Analyse faite le 27 décembre 2026 sur la version en développement. Chaque écr
 - **L'aspect** (28 décembre) : voir « Le fil de lecture » plus bas.
 - **Les onglets sont revenus** (28 décembre). Une liste de vues, à gauche, les avait remplacés. À l'essai avec NVDA, les onglets se sont montrés plus confortables : Ctrl+Tab de partout, flèches sur l'onglet, « 2 sur 7 » dit par Windows. Le bandeau prend aussi moins de place : la page du PDF est plus grande.
 - **Livrer** commence par « Avant de livrer » : ce qui reste à corriger, à juger, à enregistrer et à valider. Entrée, sur les deux premières lignes, va à la vue concernée.
+- **Réactivité** (28 décembre) : pendant une flèche dans une liste, TagWright ne fait plus rien d'autre. La fiche et l'aperçu suivent quand le curseur s'arrête (`repos.py`), et la page est dessinée à part. Temps avant que le texte d'une ligne soit prêt pour NVDA, sur un document de 60 pages et 307 problèmes : « À corriger » 54 ms avant, 6 ms après ; « À juger » 49 puis 11 ; Structure 25 puis 4.
+- **Finition** (28 décembre) : un grand titre par vue, l'arbre et les boîtes de dialogue ont le même aspect que le reste, et les textes s'accordent (« 1 image », jamais « 1 image(s) »).
 - Le contraste élevé de Windows est lu au démarrage de TagWright.
 
 ## Ce qui marche, et qu'il faut garder

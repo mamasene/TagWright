@@ -6,7 +6,9 @@ tableaux, et TagWright les balise.
 """
 
 import wx
+from . import theme
 from .a11y import indiquer, set_accessible_name
+from .repos import Repos
 
 
 class DetectionTableauxDialog(wx.Dialog):
@@ -39,6 +41,7 @@ class DetectionTableauxDialog(wx.Dialog):
         self.liste.InsertColumn(2, "Fiabilité", width=100)
         self.liste.InsertColumn(3, "Première ligne", width=380)
         set_accessible_name(self.liste, "Grilles détectées dans le document")
+        self.repos = Repos(self.liste, self._montrer)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_selection)
         sizer.Add(self.liste, 1, wx.EXPAND | wx.ALL, 10)
 
@@ -73,6 +76,7 @@ class DetectionTableauxDialog(wx.Dialog):
         sizer.Add(ligne, 0, wx.EXPAND | wx.ALL, 10)
 
         self.SetSizer(sizer)
+        theme.habiller(self)
         self._remplir()
 
     def _remplir(self):
@@ -112,9 +116,11 @@ class DetectionTableauxDialog(wx.Dialog):
 
     def _on_selection(self, event):
         idx = event.GetIndex()
-        if idx < 0 or idx >= len(self._entrees):
-            return
-        page, grille = self._entrees[idx]
+        if 0 <= idx < len(self._entrees):
+            self.repos.demander(self._entrees[idx])
+
+    def _montrer(self, entree):
+        page, grille = entree
         lignes = [f"Page {page + 1} — {grille['lignes']} lignes, "
                   f"{grille['colonnes']} colonnes "
                   f"(fiabilité {self._mot_fiabilite(grille['confiance'])})",

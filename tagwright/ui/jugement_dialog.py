@@ -3,6 +3,7 @@
 import wx
 
 from ..core.validations import CONFORME, NON_APPLICABLE, NON_CONFORME
+from . import theme
 from .a11y import set_accessible_name
 
 _CHOIX = (("Pas encore jugé", None), ("Conforme", CONFORME),
@@ -50,6 +51,7 @@ class JugementDialog(wx.Dialog):
         bas.Realize()
         s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        theme.habiller(self)
         self.verdict.SetFocus()
 
     def resultat(self) -> tuple:

@@ -13,8 +13,10 @@ import time
 
 import wx
 from . import theme
-from .a11y import announce, indiquer, set_accessible_name
+from .a11y import boite, announce, indiquer, set_accessible_name
+from .repos import Repos
 from ..core import verapdf
+from ..core.mots import accorder
 
 
 class VeraPDFPanel(wx.Panel):
@@ -98,6 +100,7 @@ class VeraPDFPanel(wx.Panel):
         self.liste.InsertColumn(2, "Occurrences", width=110)
         set_accessible_name(self.liste, "Règles PDF/UA non respectées "
                                         "selon veraPDF")
+        self.repos = Repos(self.liste, self._montrer_regle)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_regle_selectionnee)
         sizer.Add(self.liste, 1, wx.EXPAND | wx.ALL, 8)
 
@@ -140,20 +143,28 @@ class VeraPDFPanel(wx.Panel):
 
         self._resultats = (lbl, self.liste, lbl_det, self.detail, lbl_loc,
                            self.liste_loc, self.btn_aller)
+        for c in (self.liste, self.detail, self.liste_loc):
+            c.SetMinSize(self.FromDIP(wx.Size(-1, 96)))
         theme.rangees(self.liste)
         theme.etirer(self.liste, 1)
         self.SetSizer(sizer)
         self._etat_initial()
+
+    def _annoncer_verdict(self, texte):
+        self.verdict.SetLabel(texte)
+        self.verdict.Show(bool(texte))
+        self.Layout()
 
     def _montrer_resultats(self, montrer):
         """Pas de listes vides tant que veraPDF n'a rien trouvé."""
         for c in self._resultats:
             c.Show(montrer)
         self.Layout()
+        self.GetParent().SendSizeEvent()         # de quoi défiler, ou non
 
     def _etat_initial(self):
         self._montrer_resultats(False)
-        self.verdict.SetLabel("")
+        self._annoncer_verdict("")
         self.synthese.SetLabel(
             "Enregistrez votre PDF, puis lancez la validation."
         )
@@ -177,7 +188,7 @@ class VeraPDFPanel(wx.Panel):
             return
         if self.verdict.GetLabel() == "VERDICT PÉRIMÉ":
             return
-        self.verdict.SetLabel("VERDICT PÉRIMÉ")
+        self._annoncer_verdict("VERDICT PÉRIMÉ")
         self.verdict.SetForegroundColour(wx.Colour(theme.OCRE))
         self.synthese.SetLabel(
             "Le document a changé depuis la validation. Enregistrez-le, puis "
@@ -212,7 +223,7 @@ class VeraPDFPanel(wx.Panel):
         reglages.ecrire("verapdf_path", chemin)
         self._maj_etat_detection()
         if verapdf.trouver_verapdf() == chemin:
-            wx.MessageBox(
+            boite(
                 f"veraPDF est maintenant configuré :\n{chemin}\n\n"
                 "Vous pouvez lancer la validation.",
                 "veraPDF configuré", wx.OK | wx.ICON_INFORMATION,
@@ -222,13 +233,13 @@ class VeraPDFPanel(wx.Panel):
     def _on_valider(self, event):
         if self._annulation is not None:
             self.annuler()
-            self.verdict.SetLabel("")
+            self._annoncer_verdict("")
             self.synthese.SetLabel("Validation annulée.")
             announce("Validation annulée.")
             return
         chemin = self._get_chemin_pdf() if self._get_chemin_pdf else None
         if not chemin:
-            wx.MessageBox(
+            boite(
                 "Enregistrez d'abord le PDF (Ctrl+Maj+S). veraPDF valide un "
                 "fichier sur le disque, pas les modifications en mémoire.",
                 "Enregistrement requis", wx.OK | wx.ICON_INFORMATION,
@@ -240,7 +251,7 @@ class VeraPDFPanel(wx.Panel):
             return
 
         self.liste.DeleteAllItems()
-        self.verdict.SetLabel("Validation en cours…")
+        self._annoncer_verdict("Validation en cours…")
         self.btn_valider.SetLabel("Annuler la va&lidation")
         announce("Validation veraPDF en cours. Vous pouvez continuer à "
                  "travailler.")
@@ -264,8 +275,8 @@ class VeraPDFPanel(wx.Panel):
 
     def _sur_minuteur(self, _event):
         self.synthese.SetLabel(
-            f"veraPDF analyse le document depuis "
-            f"{int(time.monotonic() - self._debut)} seconde(s). Vous pouvez "
+            "veraPDF analyse le document depuis "
+            f"{int(time.monotonic() - self._debut)} s. Vous pouvez "
             "continuer à travailler ou annuler.")
 
     def annuler(self):
@@ -288,7 +299,7 @@ class VeraPDFPanel(wx.Panel):
             return
         if erreur is not None:
             # Aucune erreur ne doit laisser l'écran muet.
-            self.verdict.SetLabel("Erreur pendant la validation")
+            self._annoncer_verdict("Erreur pendant la validation")
             self.synthese.SetLabel(
                 f"La validation n'a pas pu aboutir : {erreur}")
             announce("La validation a échoué.")
@@ -303,7 +314,7 @@ class VeraPDFPanel(wx.Panel):
                      "verdict vaut pour le fichier enregistré.")
 
     def _afficher_indisponible(self):
-        self.verdict.SetLabel("veraPDF n'est pas installé")
+        self._annoncer_verdict("veraPDF n'est pas installé")
         self.synthese.SetLabel(
             "Pour valider selon la norme officielle, installez veraPDF "
             "depuis verapdf.org (il nécessite Java), puis cliquez "
@@ -313,7 +324,7 @@ class VeraPDFPanel(wx.Panel):
         self._maj_etat_detection()
         indiquer("veraPDF n'est pas installé sur cet ordinateur.")
         # Boîte de dialogue explicite : impossible à manquer, bien annoncée.
-        wx.MessageBox(
+        boite(
             "TagWright n'a pas trouvé veraPDF sur cet ordinateur.\n\n"
             "1. Installez veraPDF (gratuit) depuis verapdf.org — il a besoin "
             "de Java.\n"
@@ -345,6 +356,7 @@ class VeraPDFPanel(wx.Panel):
         btn = wx.Button(dlg, wx.ID_OK, "Fermer")
         s.Add(btn, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         dlg.SetSizer(s)
+        theme.habiller(dlg)
         zone.SetFocus()
         dlg.ShowModal()
         dlg.Destroy()
@@ -356,10 +368,10 @@ class VeraPDFPanel(wx.Panel):
         actuel = self._verdict_actuel() if self._verdict_actuel else None
         permis, raison = verapdf.marqueur_permis(actuel, actuel is not None)
         if not permis:
-            wx.MessageBox(raison, "Marqueur PDF/UA impossible",
+            boite(raison, "Marqueur PDF/UA impossible",
                           wx.OK | wx.ICON_INFORMATION)
             return
-        rep = wx.MessageBox(
+        rep = boite(
             "Le marqueur PDF/UA DÉCLARE que le document est conforme à la "
             "norme. veraPDF ne relève plus que son absence, mais une machine "
             "ne contrôle pas tout.\n\n"
@@ -374,7 +386,7 @@ class VeraPDFPanel(wx.Panel):
             return
         try:
             self._on_poser_marqueur()
-            wx.MessageBox(
+            boite(
                 "Le marqueur PDF/UA-1 a été ajouté au document en mémoire. "
                 "Enregistrez le document (Ctrl+Maj+S), puis relancez la "
                 "validation pour confirmer.",
@@ -382,17 +394,18 @@ class VeraPDFPanel(wx.Panel):
             )
             indiquer("Marqueur PDF/UA ajouté. Enregistrez puis revalidez.")
         except Exception as e:
-            wx.MessageBox(
+            boite(
                 f"Impossible d'ajouter le marqueur : {e}",
                 "Erreur", wx.OK | wx.ICON_ERROR,
             )
 
     def _on_regle_selectionnee(self, event):
-        """Affiche les infos et les localisations de la règle sélectionnée."""
         idx = event.GetIndex()
-        if idx < 0 or idx >= len(self._regles_affichees):
-            return
-        regle = self._regles_affichees[idx]
+        if 0 <= idx < len(self._regles_affichees):
+            self.repos.demander(self._regles_affichees[idx])
+
+    def _montrer_regle(self, regle):
+        """Affiche les infos et les localisations de la règle sélectionnée."""
 
         # Zone de texte : infos générales sur la règle.
         infos = [
@@ -406,9 +419,10 @@ class VeraPDFPanel(wx.Panel):
                 f"(veraPDF détaille {n} localisation(s) sur "
                 f"{regle.nb_echecs} — les autres suivent la même logique.)"
             )
-        self.detail.SetValue("\n".join(infos))
+        self.detail.SetValue(accorder("\n".join(infos)))
 
         # Liste cliquable : une ligne par localisation.
+        self.liste_loc.Freeze()
         self.liste_loc.Clear()
         self._contextes_courants = list(regle.contextes)
         if regle.contextes:
@@ -420,9 +434,10 @@ class VeraPDFPanel(wx.Panel):
                 self.liste_loc.Append(f"{i}. {repere} — {self._resumer(ctx)}")
         else:
             self.liste_loc.Append("Aucune localisation détaillée fournie.")
+        self.liste_loc.Thaw()
 
         indiquer(f"Règle {regle.clause} sélectionnée, "
-                 f"{regle.nb_echecs} occurrence.")
+                 f"{regle.nb_echecs} occurrence(s).")
 
     def _resumer(self, contexte):
         """Résumé court et lisible d'un contexte veraPDF (type d'élément)."""
@@ -458,7 +473,7 @@ class VeraPDFPanel(wx.Panel):
         """Saute à l'élément de l'arbre correspondant à la localisation."""
         idx = self.liste_loc.GetSelection()
         if idx < 0 or idx >= len(self._contextes_courants):
-            wx.MessageBox(
+            boite(
                 "Sélectionnez d'abord une localisation dans la liste, puis "
                 "appuyez sur Entrée ou sur le bouton « Aller à l'élément ».",
                 "Aucune localisation sélectionnée",
@@ -466,7 +481,7 @@ class VeraPDFPanel(wx.Panel):
             )
             return
         if self._get_rapport_structure is None or self._on_aller_au_noeud is None:
-            wx.MessageBox(
+            boite(
                 "La navigation vers l'élément n'est pas disponible dans ce "
                 "contexte.", "Navigation indisponible",
                 wx.OK | wx.ICON_INFORMATION,
@@ -479,7 +494,7 @@ class VeraPDFPanel(wx.Panel):
         og = _vera.objgen_depuis_contexte(ctx)
         rapport = self._get_rapport_structure()
         if og is None:
-            wx.MessageBox(
+            boite(
                 "Cette localisation ne référence pas un élément de structure "
                 "éditable (par exemple un problème de métadonnées globales). "
                 "Il n'y a pas d'élément précis vers lequel se rendre.",
@@ -487,14 +502,14 @@ class VeraPDFPanel(wx.Panel):
             )
             return
         if rapport is None:
-            wx.MessageBox(
+            boite(
                 "Aucune structure n'est chargée. Ouvrez un PDF et analysez-le "
                 "d'abord (la vue Structure doit être rempli).",
                 "Structure non chargée", wx.OK | wx.ICON_INFORMATION,
             )
             return
         if self._numeros_fiables is not None and not self._numeros_fiables():
-            wx.MessageBox(
+            boite(
                 "Le document a changé depuis cette validation : le numéro "
                 "donné par veraPDF pourrait désigner un autre élément.\n\n"
                 "Enregistrez, puis relancez la validation.",
@@ -503,7 +518,7 @@ class VeraPDFPanel(wx.Panel):
             return
         noeud = trouver_noeud_par_objgen(rapport.racine, og)
         if noeud is None:
-            wx.MessageBox(
+            boite(
                 f"L'élément (objet {og[0]}) signalé par veraPDF n'a pas été "
                 "retrouvé dans l'arbre affiché.\n\nCela arrive si le document "
                 "a changé depuis la dernière validation, ou si le fichier "
@@ -516,6 +531,7 @@ class VeraPDFPanel(wx.Panel):
         self._on_aller_au_noeud(noeud)
 
     def _afficher_rapport(self, rap, chemin=None):
+        self.repos.annuler()
         self.liste.DeleteAllItems()
         self.detail.SetValue("")
         if hasattr(self, "liste_loc"):
@@ -535,13 +551,13 @@ class VeraPDFPanel(wx.Panel):
 
         self._montrer_resultats(not rap.erreur and not rap.conforme)
         if rap.erreur:
-            self.verdict.SetLabel("Validation impossible")
+            self._annoncer_verdict("Validation impossible")
             self.synthese.SetLabel(rap.erreur)
             announce("La validation n'a pas pu aboutir.")
             return
 
         if rap.conforme:
-            self.verdict.SetLabel("CONFORME PDF/UA")
+            self._annoncer_verdict("CONFORME PDF/UA")
             self.verdict.SetForegroundColour(wx.Colour(theme.VERT))
             self.synthese.SetLabel(
                 f"Le document est conforme à la norme {rap.profil}. "
@@ -551,11 +567,12 @@ class VeraPDFPanel(wx.Panel):
             )
             announce("Document conforme PDF/UA selon veraPDF.")
         else:
-            self.verdict.SetLabel("NON CONFORME PDF/UA")
+            self._annoncer_verdict("NON CONFORME PDF/UA")
             self.verdict.SetForegroundColour(wx.Colour(theme.ROUGE))
-            self.synthese.SetLabel(
+            self.synthese.SetLabel(accorder(
                 f"{rap.regles_echouees} règle(s) non respectée(s), "
-                f"{rap.checks_echoues} échec(s) au total. "
+                f"{rap.checks_echoues} échec(s) au total. ")
+                +
                 f"{rap.regles_passees} règles passées. "
                 f"(veraPDF {rap.version_verapdf}) — "
                 f"{getattr(self, '_info_validation', '')}"
@@ -567,7 +584,7 @@ class VeraPDFPanel(wx.Panel):
                 self.liste.SetItem(i, 2, str(r.nb_echecs))
             self._regles_affichees = list(rap.regles)
             announce(f"Document non conforme. "
-                     f"{rap.regles_echouees} règle non respectée.")
+                     f"{rap.regles_echouees} règle(s) non respectée(s).")
 
     def focus_bouton(self):
         self.btn_valider.SetFocus()

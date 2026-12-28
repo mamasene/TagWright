@@ -9,7 +9,10 @@ automatique quand le tableau est régulier.
 
 import wx
 from ..core import tableaux
-from .a11y import announce, indiquer, set_accessible_name
+from ..core.mots import accorder
+from . import theme
+from .a11y import boite, announce, indiquer, set_accessible_name
+from .repos import Repos
 
 
 class TableauDialog(wx.Dialog):
@@ -99,9 +102,14 @@ class TableauDialog(wx.Dialog):
         ligne.Add(wx.Button(self, wx.ID_OK, "&Fermer"), 0)
         sizer.Add(ligne, 0, wx.EXPAND | wx.ALL, 8)
 
+        self.repos = Repos(self.liste, self._montrer)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_selection)
         self.SetSizer(sizer)
+        theme.habiller(self, action=self.btn_appliquer)
         self._remplir()
+        if self._cellules:
+            self.liste.Select(0)
+            self.liste.Focus(0)
 
     # ------------------------------------------------------------- interne
     def _objet_vivant(self, noeud):
@@ -115,6 +123,7 @@ class TableauDialog(wx.Dialog):
         return getattr(noeud, "_obj", None)
 
     def _remplir(self):
+        self.repos.annuler()
         self.liste.DeleteAllItems()
         self._cellules = []
         if self._element is None:
@@ -140,7 +149,7 @@ class TableauDialog(wx.Dialog):
             message += (". Les lignes n'ont pas toutes le même nombre de "
                         "cellules : ce tableau comporte probablement des "
                         "fusions")
-        self.resume.SetLabel(message + ".")
+        self.resume.SetLabel(accorder(message) + ".")
 
         index = 0
         for i, ligne in enumerate(grille, start=1):
@@ -162,9 +171,10 @@ class TableauDialog(wx.Dialog):
 
     def _on_selection(self, event):
         idx = event.GetIndex()
-        if idx < 0 or idx >= len(self._cellules):
-            return
-        cellule = self._cellules[idx]
+        if 0 <= idx < len(self._cellules):
+            self.repos.demander(self._cellules[idx])
+
+    def _montrer(self, cellule):
         role = str(cellule.get("/S") or "").lstrip("/")
         self.choix_role.SetSelection(1 if role == "TH" else 0)
         scope = tableaux.lire_scope(cellule)
@@ -187,7 +197,7 @@ class TableauDialog(wx.Dialog):
     def _on_appliquer_cellule(self, event):
         idx = self.liste.GetFirstSelected()
         if idx < 0 or idx >= len(self._cellules):
-            wx.MessageBox("Sélectionnez d'abord une cellule dans la liste.",
+            boite("Sélectionnez d'abord une cellule dans la liste.",
                           "Aucune cellule sélectionnée",
                           wx.OK | wx.ICON_INFORMATION)
             return
@@ -205,7 +215,7 @@ class TableauDialog(wx.Dialog):
             tableaux.definir_etendue(
                 self._pdf, cellule, *(c.GetValue() for c in self.etendues))
         except Exception as e:
-            wx.MessageBox(f"Modification impossible : {e}",
+            boite(f"Modification impossible : {e}",
                           "Erreur", wx.OK | wx.ICON_ERROR)
             return
 
@@ -231,7 +241,7 @@ class TableauDialog(wx.Dialog):
         try:
             n = tableaux.associer_entetes(self._pdf, self._element)
         except tableaux.TableauError as e:
-            wx.MessageBox(str(e), "Impossible pour l'instant",
+            boite(str(e), "Impossible pour l'instant",
                           wx.OK | wx.ICON_INFORMATION)
             return
         self._modifie = True
@@ -245,7 +255,7 @@ class TableauDialog(wx.Dialog):
         anomalies = tableaux.verifier_coherence(self._element,
                                                 self._textes_page)
         if not anomalies:
-            wx.MessageBox(
+            boite(
                 "Aucune incohérence détectée : les en-têtes sont déclarés et "
                 "leurs portées sont cohérentes avec leur position.\n\n"
                 "Cette vérification est structurelle. Elle ne juge pas si le "
@@ -290,8 +300,9 @@ class TableauDialog(wx.Dialog):
         s.Add(wx.Button(dlg, wx.ID_OK, "Fermer"), 0,
               wx.ALL | wx.ALIGN_RIGHT, 8)
         dlg.SetSizer(s)
+        theme.habiller(dlg)
         zone.SetFocus()
-        indiquer(f"{len(erreurs)} erreur, {len(avis)} point à vérifier.")
+        indiquer(f"{len(erreurs)} erreur(s), {len(avis)} point(s) à vérifier.")
         dlg.ShowModal()
         dlg.Destroy()
 
@@ -300,7 +311,7 @@ class TableauDialog(wx.Dialog):
             return
         prop = tableaux.proposer_corrections(self._element)
         if not prop["applicable"]:
-            wx.MessageBox(
+            boite(
                 prop["raison"] + "\n\nCorrigez les cellules une par une "
                 "dans la liste.",
                 "Correction automatique impossible",
@@ -308,8 +319,8 @@ class TableauDialog(wx.Dialog):
             )
             return
 
-        rep = wx.MessageBox(
-            f"{len(prop['actions'])} cellule(s) seraient déclarées comme "
+        rep = boite(
+            f"{len(prop['actions'])} cellule(s) à déclarer comme "
             "en-têtes, avec leur portée :\n\n"
             "• première ligne : en-têtes de colonne ;\n"
             "• première colonne : en-têtes de ligne ;\n"
@@ -324,7 +335,7 @@ class TableauDialog(wx.Dialog):
         try:
             n = tableaux.appliquer_corrections(self._pdf, prop["actions"])
         except Exception as e:
-            wx.MessageBox(f"La correction a échoué : {e}",
+            boite(f"La correction a échoué : {e}",
                           "Erreur", wx.OK | wx.ICON_ERROR)
             return
         self._modifie = True

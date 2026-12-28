@@ -10,9 +10,11 @@ donner un l'enregistre et passe au critère suivant ; Échap revient à la liste
 import wx
 
 from ..core import grille, reglages
+from ..core.mots import accorder
 from ..core.validations import CONFORME, NON_APPLICABLE, NON_CONFORME
 from . import theme
 from .a11y import announce, indiquer, set_accessible_name, touche_repetee
+from .repos import Repos
 
 CRITERES, TOUT = range(2)
 VERDICTS = ((CONFORME, "C&onforme"), (NON_CONFORME, "&Non conforme"),
@@ -61,6 +63,7 @@ class AuditPanel(wx.Panel):
         self.SetSizer(s)
         theme.au_plus_juste(self.droite, self.liste)
 
+        self.repos = Repos(self.liste, self._montrer_detail)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self.focus_verdict())
         self.Bind(wx.EVT_CHAR_HOOK, self._sur_touche)
@@ -194,11 +197,12 @@ class AuditPanel(wx.Panel):
             return (x.etat.capitalize(), f"{x.id} : {x.texte}", x.theme,
                     x.references)
         return (x.etat.capitalize(), x.regle.titre,
-                x.raison or (f"{len(x.constats)} constat(s)"
+                x.raison or (accorder(f"{len(x.constats)} constat(s)")
                              if x.constats else ""),
                 f"{x.regle.id}, {x.regle.references}")
 
     def _montrer_detail(self, x):
+        self.repos.annuler()
         jugeable = self._jugeable(x)
         for c in (self.commentaire, self.auditeur, *self.verdicts.values()):
             c.Enable(jugeable)
@@ -230,7 +234,7 @@ class AuditPanel(wx.Panel):
     def _sur_selection(self, event):
         i = event.GetIndex()
         if 0 <= i < len(self._entrees):
-            self._montrer_detail(self._entrees[i])
+            self.repos.demander(self._entrees[i])
 
     def _sur_touche(self, event):
         touche, ou = event.GetKeyCode(), wx.Window.FindFocus()
@@ -261,6 +265,7 @@ class AuditPanel(wx.Panel):
 
     def focus_verdict(self):
         """Le premier verdict ; sinon le détail, qui dit quoi corriger."""
+        self.repos.finir()
         (self.verdicts[CONFORME] if self._jugeable(self._choisi())
          else self.detail).SetFocus()
 
@@ -268,4 +273,3 @@ class AuditPanel(wx.Panel):
         self.liste.SetFocus()
         if self._entrees:
             self._choisir(self.liste.GetFirstSelected())
-        indiquer("Critères à juger")

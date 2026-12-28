@@ -5,6 +5,7 @@ from dataclasses import replace
 from pikepdf import Dictionary, String
 
 from ..core import edition, interactifs, remedes, tableaux
+from ..core.mots import accorder
 from .vues import LIVRER
 
 
@@ -50,9 +51,10 @@ class ActionsCorriger:
         from ..core import grille
         reste = sum(c.a_juger for c in grille.evaluer(
             self.f._rapport, self.f.doc.validations))
-        return (f"Plus rien à corriger ici. {reste} critère(s) attendent "
-                "votre jugement (Ctrl+3), puis la validation veraPDF (Ctrl+7). "
-                "Pensez à enregistrer.")
+        return accorder(
+            f"Plus rien à corriger ici. Il reste {reste} critère(s) à juger "
+            "(Ctrl+3), puis la validation veraPDF (Ctrl+7). Pensez à "
+            "enregistrer.")
 
     # ----------------------------------------------------------- actions
     def appliquer(self, p, remede, valeur):

@@ -2,6 +2,7 @@
 
 import wx
 
+from . import theme
 from .a11y import announce, set_accessible_name
 
 OUI, NON = "Appliquer", "Ignorer"
@@ -35,6 +36,7 @@ class PropositionsDialog(wx.Dialog):
         bas.Realize()
         s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        theme.habiller(self)
         self.liste.Bind(wx.EVT_KEY_DOWN, self._sur_touche)
         self.liste.Select(0)
         self.liste.Focus(0)

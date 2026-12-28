@@ -1,12 +1,13 @@
 """Vue « Livrer » : ce qui manque encore, enregistrer, valider, rendre compte."""
 
 import wx
+from wx.lib.scrolledpanel import ScrolledPanel
 
 from . import theme
 from .a11y import set_accessible_name
 
 
-class LivrerPanel(wx.Panel):
+class LivrerPanel(ScrolledPanel):
 
     def __init__(self, parent, creer_verapdf, enregistrer, exporter, aller):
         """
@@ -16,9 +17,11 @@ class LivrerPanel(wx.Panel):
         super().__init__(parent)
         self._vues = []
         s = wx.BoxSizer(wx.VERTICAL)
+        s.Add(theme.titre(self, "Avant de livrer", 1.5), 0,
+              wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         # Windows nomme une liste d'après le texte qui la précède.
-        s.Add(theme.soustitre(self, "Avant de livrer"), 0,
-              wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        s.Add(wx.StaticText(self, label="Étapes, Entrée pour les finir :"), 0,
+              wx.LEFT, 8)
         self.liste = wx.ListCtrl(self, style=(
             wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.LC_NO_HEADER
             | wx.BORDER_NONE))
@@ -27,7 +30,7 @@ class LivrerPanel(wx.Panel):
         theme.rangees(self.liste, 30)
         theme.etirer(self.liste, 1)
         self.liste.SetMinSize(self.FromDIP(wx.Size(-1, 4 * 31 + 4)))
-        set_accessible_name(self.liste, "Avant de livrer")
+        set_accessible_name(self.liste, "Étapes, Entrée pour les finir")
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda e: (
             self._vues[e.GetIndex()] is not None
             and aller(self._vues[e.GetIndex()])))
@@ -48,6 +51,7 @@ class LivrerPanel(wx.Panel):
         self.verapdf = creer_verapdf(self)
         s.Add(self.verapdf, 1, wx.EXPAND)
         self.SetSizer(s)
+        theme.defiler(self)
 
     def presenter(self, lignes):
         """lignes : (étape, état, fait ?, vue où la finir ou None)."""

@@ -13,7 +13,8 @@ import sys
 
 import wx
 from . import theme
-from .a11y import indiquer, set_accessible_name
+from .a11y import set_accessible_name
+from .repos import Repos
 
 
 class TagTreePanel(wx.Panel):
@@ -28,17 +29,20 @@ class TagTreePanel(wx.Panel):
         sizer = wx.BoxSizer(wx.VERTICAL)
 
         self.label = wx.StaticText(self, label="Arbre de balises")
-        sizer.Add(self.label, 0, wx.ALL, 4)
+        sizer.Add(self.label, 0, wx.LEFT, 8)
 
         self.tree = wx.TreeCtrl(
             self,
-            style=wx.TR_DEFAULT_STYLE | wx.TR_HAS_BUTTONS | wx.TR_LINES_AT_ROOT,
+            style=(wx.TR_HAS_BUTTONS | wx.TR_TWIST_BUTTONS | wx.TR_NO_LINES
+                   | wx.TR_LINES_AT_ROOT | wx.TR_FULL_ROW_HIGHLIGHT),
         )
+        theme.rangees_arbre(self.tree)
         set_accessible_name(self.tree, "Arbre de balises du document")
-        sizer.Add(self.tree, 1, wx.EXPAND | wx.ALL, 4)
+        sizer.Add(self.tree, 1, wx.EXPAND | wx.ALL, 8)
 
         self.SetSizer(sizer)
 
+        self.repos = Repos(self.tree, self._prevenir)
         self.tree.Bind(wx.EVT_TREE_SEL_CHANGED, self._on_sel_changed)
         # Clic droit, touche Applications ou Maj+F10.
         self.tree.Bind(wx.EVT_TREE_ITEM_MENU, self._sur_menu)
@@ -54,6 +58,14 @@ class TagTreePanel(wx.Panel):
         ouvertes = {n._objgen for i in self._items()
                     if (n := self.tree.GetItemData(i)) is not None
                     and self.tree.IsExpanded(i)} - {None}
+        self.repos.annuler()
+        self.tree.Freeze()
+        try:
+            self._remplir(rapport, ouvertes)
+        finally:
+            self.tree.Thaw()
+
+    def _remplir(self, rapport, ouvertes):
         self.tree.DeleteAllItems()
 
         if not rapport.est_balise:
@@ -120,14 +132,19 @@ class TagTreePanel(wx.Panel):
         if not item.IsOk():
             return
         data = self.tree.GetItemData(item)
-        if data is not None and self._on_selection_changed:
-            self._on_selection_changed(data)
+        if data is not None:
+            self.repos.demander(data)
         event.Skip()
         wx.CallAfter(self._montrer_le_debut)
 
+    def _prevenir(self, noeud):
+        if self._on_selection_changed:
+            self._on_selection_changed(noeud)
+
     def _montrer_le_debut(self):
         """Un élément au texte long ferait glisser l'arbre vers la droite."""
-        if self and sys.platform == "win32":
+        if self and sys.platform == "win32" \
+                and self.tree.GetScrollPos(wx.HORIZONTAL):
             import ctypes
             ctypes.windll.user32.SendMessageW(
                 ctypes.c_void_p(self.tree.GetHandle()), 0x114, 6, 0)
@@ -135,6 +152,7 @@ class TagTreePanel(wx.Panel):
     def _sur_menu(self, event):
         if event.GetItem().IsOk():
             self.tree.SelectItem(event.GetItem())
+        self.repos.finir()
         if self._on_menu:
             self._on_menu()
 
@@ -146,7 +164,7 @@ class TagTreePanel(wx.Panel):
         self.tree.SetFocus()
         if self._racine_item and self._racine_item.IsOk():
             self.tree.SelectItem(self._racine_item)
-        indiquer("Arbre de balises")
+        self.repos.finir()
 
     def selectionner_noeud(self, noeud_cible):
         """Sélectionne dans l'arbre le nœud correspondant (depuis l'audit)."""
@@ -155,6 +173,7 @@ class TagTreePanel(wx.Panel):
             self.tree.SelectItem(trouve)
             self.tree.EnsureVisible(trouve)
             self.tree.SetFocus()
+            self.repos.finir()
 
     def _chercher(self, item, cible):
         if not item.IsOk():
@@ -197,6 +216,7 @@ class TagTreePanel(wx.Panel):
                 self.tree.SelectItem(item)
                 self.tree.EnsureVisible(item)
                 self.tree.SetFocus()
+                self.repos.finir()
                 return True
         return False
 
@@ -218,9 +238,16 @@ class TagTreePanel(wx.Panel):
         """Met à jour l'affichage d'un nœud après édition (texte + couleur)."""
         item = self._chercher(self.tree.GetRootItem(), noeud)
         if item and item.IsOk():
-            self.tree.SetItemText(item, self._texte_noeud(noeud))
-            couleur = wx.Colour(theme.ROUGE) if noeud.a_probleme \
-                else wx.Colour(0, 0, 0)
+            self._actualiser(item, noeud)
+
+    def _actualiser(self, item, noeud):
+        """N'écrit que ce qui change : chaque écriture prévient NVDA."""
+        texte = self._texte_noeud(noeud)
+        if self.tree.GetItemText(item) != texte:
+            self.tree.SetItemText(item, texte)
+        couleur = wx.Colour(theme.ROUGE) if noeud.a_probleme \
+            else wx.Colour(0, 0, 0)
+        if self.tree.GetItemTextColour(item) != couleur:
             self.tree.SetItemTextColour(item, couleur)
 
     def rafraichir_label(self, rapport):
@@ -250,10 +277,7 @@ class TagTreePanel(wx.Panel):
             return
         noeud = self.tree.GetItemData(item)
         if noeud is not None:
-            self.tree.SetItemText(item, self._texte_noeud(noeud))
-            couleur = wx.Colour(theme.ROUGE) if noeud.a_probleme \
-                else wx.Colour(0, 0, 0)
-            self.tree.SetItemTextColour(item, couleur)
+            self._actualiser(item, noeud)
         enfant, cookie = self.tree.GetFirstChild(item)
         while enfant.IsOk():
             self._rafraichir_recursif(enfant)

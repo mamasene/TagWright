@@ -1,0 +1,30 @@
+TagWright : auditer et corriger l'accessibilité des PDF
+=======================================================
+
+Version de test. Gardez toujours une copie de vos documents.
+
+Démarrer
+1. Décompressez tout le dossier où vous voulez.
+2. Ouvrez TagWright.exe. Rien d'autre à installer, pas même Python.
+
+Au premier lancement, Windows peut afficher « Windows a protégé votre
+ordinateur » : le programme n'est pas encore signé. Si vous avez obtenu ce
+dossier d'une source sûre, choisissez « Informations complémentaires », puis
+« Exécuter quand même ».
+
+Au clavier
+Ctrl+O        ouvrir un PDF
+Ctrl+Tab      vue suivante ; Ctrl+1 à Ctrl+7 vont droit à une vue
+Entrée        sur un problème, aller à sa correction ; Échap, revenir
+F4            le parcours guidé
+
+La validation officielle PDF/UA demande veraPDF, à installer à part :
+https://verapdf.org
+
+Dans un terminal
+tagwright-cmd.exe --help
+
+Supprimer TagWright : effacez ce dossier. Vos réglages et la liste des
+documents récents sont dans %APPDATA%\TagWright.
+
+Licence Apache 2.0. Les licences des bibliothèques sont dans « licences ».

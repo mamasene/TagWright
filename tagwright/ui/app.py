@@ -24,9 +24,12 @@ def traduire_wx():
     traductions.AddStdCatalog()
 
 
-def main():
+def main(pdf=None):
+    """pdf : le document à ouvrir, facultatif."""
     app = wx.App()
     traduire_wx()
     frame = MainFrame()
     frame.Show()
+    if pdf:
+        wx.CallAfter(frame.ouvrir_chemin, pdf)
     app.MainLoop()

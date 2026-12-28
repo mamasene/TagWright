@@ -62,7 +62,6 @@ class Vues(wx.Panel):
         self.livre.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self._sur_onglet)
         self.Bind(wx.EVT_CHAR_HOOK, self._sur_touche)
         if self._peints:
-            self.livre.SetDoubleBuffered(True)
             self.livre.Bind(wx.EVT_PAINT, self._peindre)
             self.livre.Bind(wx.EVT_ERASE_BACKGROUND, lambda _e: None)
             self.livre.Bind(wx.EVT_MOTION, self._sur_souris)
@@ -72,16 +71,15 @@ class Vues(wx.Panel):
                 self.livre.Bind(evenement, self._redessiner)
 
     # ------------------------------------------------------ construction
-    def AddPage(self, contenu, nom, explication="", zones=()):
-        """zones : (conteneur, fonction qui y place le focus), pour F6."""
+    def AddPage(self, contenu, nom, titre="", zones=()):
+        """titre : celui de la vue, si elle n'en compose pas un elle-même.
+        zones : (conteneur, fonction qui y place le focus), pour F6."""
         page = wx.Panel(self.livre)
         s = wx.BoxSizer(wx.VERTICAL)
         s.AddSpacer(self.FromDIP(14))
-        if explication:
-            aide = wx.StaticText(page, label=explication, style=(
-                wx.ST_NO_AUTORESIZE | wx.ST_ELLIPSIZE_END))
-            theme.encre(aide, theme.GRIS)
-            s.Add(aide, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
+        if titre:
+            s.Add(theme.titre(page, titre, 1.5), 0,
+                  wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
             s.AddSpacer(self.FromDIP(8))
         contenu.Reparent(page)
         s.Add(contenu, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
@@ -111,7 +109,17 @@ class Vues(wx.Panel):
 
     def _redessiner(self, event):
         event.Skip()
-        self.livre.Refresh(False)
+        self._rafraichir()
+
+    def _rafraichir(self):
+        """Redessine la bande des onglets, sans toucher à la vue."""
+        self.livre.RefreshRect(wx.Rect(
+            0, 0, self.livre.GetClientSize().width, self._bas()), False)
+
+    def _bas(self):
+        """Le bas de la bande des onglets."""
+        return max((r.y + r.height for r in map(
+            self._rect, range(self.livre.GetPageCount()))), default=0)
 
     def _sur_souris(self, event):
         event.Skip()
@@ -119,18 +127,28 @@ class Vues(wx.Panel):
             event.GetPosition())[0]
         if i != self._survol:
             self._survol = i
-            self.livre.Refresh(False)
+            self._rafraichir()
 
     def _peindre(self, _event):
-        dc = wx.PaintDC(self.livre)
-        zone, dip = self.livre.GetClientSize(), self.FromDIP
-        dc.SetBackground(wx.Brush(wx.Colour(theme.PAGE)))
-        dc.Clear()
-        if not self._pages or zone.width <= 0:
+        ecran = wx.PaintDC(self.livre)
+        zone, bas = self.livre.GetClientSize(), self._bas()
+        ecran.SetPen(wx.TRANSPARENT_PEN)
+        ecran.SetBrush(wx.Brush(wx.Colour(theme.PAGE)))
+        ecran.DrawRectangle(0, bas, zone.width, zone.height - bas)
+        if bas <= 0 or zone.width <= 0:
             return
+        # La bande est dessinée à part puis copiée d'un coup : rien ne
+        # clignote. SetDoubleBuffered ferait redessiner toute la vue à chaque
+        # flèche dans une liste, et retarderait le lecteur d'écran.
+        image = wx.Bitmap(zone.width, bas)
+        dc = wx.MemoryDC(image)
+        self._peindre_bande(dc, zone, bas)
+        ecran.Blit(0, 0, zone.width, bas, dc, 0, 0)
+
+    def _peindre_bande(self, dc, zone, bas):
+        dip = self.FromDIP
         rects = [self._rect(i) for i in range(self.livre.GetPageCount())]
         choisi = self.GetSelection()
-        bas = max(r.y + r.height for r in rects)
         dc.SetPen(wx.TRANSPARENT_PEN)
         dc.SetBrush(wx.Brush(wx.Colour(theme.PETROLE)))
         dc.DrawRectangle(0, 0, zone.width, bas)
@@ -208,7 +226,7 @@ class Vues(wx.Panel):
             self.livre.SetPageText(i, texte)
             if self._peints:
                 self.livre.SetPageImage(i, 0 if reste else -1)
-            self.livre.Refresh(False)
+            self._rafraichir()
 
     def presenter(self, nom, etat, urgent=False):
         self.nom.SetLabel(nom.replace("&", "&&"))
@@ -221,7 +239,7 @@ class Vues(wx.Panel):
     def _sur_onglet(self, event):
         event.Skip()
         if event.GetEventObject() is self.livre and event.GetSelection() >= 0:
-            self.livre.Refresh(False)
+            self._rafraichir()
             self._sur_vue(event.GetSelection())
 
     def _sur_touche(self, event):

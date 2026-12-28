@@ -115,7 +115,8 @@ Ce chiffre demande une lecture prudente :
 - [x] Commandes `tagwright audit`, `tagwright fix` et `tagwright report`, avec codes de retour stables.
 - [x] Traitement d'un dossier complet et tableau de bord des résultats.
 - [x] API Python documentée ; schéma JSON versionné.
-- [ ] Installateur Windows signé, version portable et paquet PyPI. Vérifier le nom avant publication.
+- [ ] Version portable pour Windows : `outils/compiler.py`.
+- [ ] Installateur Windows signé et paquet PyPI. Vérifier le nom avant publication.
 - [ ] Installation de veraPDF avec contrôle de la somme de contrôle ou de la signature.
 - [ ] Interface traduisible, en français et en anglais.
 - [ ] Journal local consultable, sans contenu de document ni télémétrie.

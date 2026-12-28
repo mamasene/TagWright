@@ -53,25 +53,51 @@ def localiser(pdf, element, pages) -> dict:
             if (u := contenu.union(b)) is not None}
 
 
-def decrire(pdf, element, pages) -> str:
-    """« Page 2, en haut à gauche, 8,0 sur 1,2 cm, texte de 12 points… »"""
+def situer(pdf, element, pages):
+    """
+    (pages où l'élément se trouve, sa boîte et ce qu'on en voit sur la
+    première), ou None. Le détail s'arrête à la première page : un élément peut
+    contenir tout le document.
+    """
+    par_page: dict = {}
+    for p, e in contenus(pdf, element, pages):
+        par_page.setdefault(p, ([], []))[0].append(e)
+    for p, b in _annotations(pdf, element):
+        par_page.setdefault(p, ([], []))[1].append(b)
+    numeros = sorted(par_page)
+    for i, p in enumerate(numeros):
+        elements, annotations = par_page[p]
+        boite = contenu.union(
+            [interactifs.boite_element(e) for e in elements] + annotations)
+        if boite is not None:
+            return numeros[i:], boite, elements
+    return None
+
+
+def decrire(pdf, element, pages, lieu=...) -> str:
+    """
+    « Page 2, en haut à gauche, 8,0 sur 1,2 cm, texte de 12 points… »
+    lieu : le résultat de situer(), s'il est déjà connu.
+    """
     if pages is None:
         return "Emplacement inconnu : les pages n'ont pas pu être lues."
-    boites = localiser(pdf, element, pages)
-    if not boites:
+    if lieu is ...:
+        lieu = situer(pdf, element, pages)
+    if lieu is None:
         return "Aucun contenu visible localisé."
-    p = next(iter(boites))
-    x0, y0, x1, y1 = boites[p]
+    numeros, boite, elements = lieu
+    p = numeros[0]
+    x0, y0, x1, y1 = boite
     morceaux = [f"Page {p + 1}"]
     page = pages[p]
     if page is not None:
-        morceaux.append(position(page, boites[p]))
+        morceaux.append(position(page, boite))
     morceaux.append(f"{(x1 - x0) * CM:.1f} sur {(y1 - y0) * CM:.1f} cm"
                     .replace(".", ","))
-    morceaux += apparence([e for _, e in contenus(pdf, element, pages)])
-    if len(boites) > 1:
+    morceaux += apparence(elements)
+    if len(numeros) > 1:
         morceaux.append("continue page " + ", ".join(
-            str(n + 1) for n in list(boites)[1:6]))
+            str(n + 1) for n in numeros[1:6]))
     return ", ".join(morceaux) + "."
 
 

@@ -3,6 +3,7 @@
 import wx
 
 from ..core.parcours import A_FAIRE, A_VOUS
+from . import theme
 from .a11y import set_accessible_name
 
 
@@ -40,6 +41,7 @@ class ParcoursDialog(wx.Dialog):
         bas.Add(wx.Button(self, wx.ID_CANCEL, "Fermer"))
         s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        theme.habiller(self)
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED,
                         lambda _e: self.EndModal(wx.ID_OK))
         depart = restantes[0] if restantes else next(

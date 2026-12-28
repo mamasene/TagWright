@@ -8,6 +8,7 @@ du jugement humain n'est jamais dite « faite » par la machine.
 from dataclasses import dataclass
 
 from . import balisage, interactifs, listes, regles, signets
+from .mots import accorder
 
 FAIT, A_FAIRE, SANS_OBJET, A_VOUS = (
     "Fait", "À faire", "Sans objet", "À vérifier par vous")
@@ -28,7 +29,7 @@ def etapes(pdf, rapport, analyse, verdict=None, modifie=False) -> list:
     liste = []
 
     def ajouter(identifiant, titre, etat, detail):
-        liste.append(Etape(identifiant, titre, etat, detail))
+        liste.append(Etape(identifiant, titre, etat, accorder(detail)))
 
     def selon(ids):
         fautes = [i for i in ids if etats[i].etat == regles.NON_CONFORME]

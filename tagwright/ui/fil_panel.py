@@ -181,26 +181,30 @@ class IllustrationPanel(wx.Panel):
             for i, (nom, (x, y, w, h)) in enumerate(self.ELEMENTS, 1)], True)
 
 
+def image_icone(t) -> wx.Image:
+    """L'icône de TagWright, une page et son repère ambre, sur t pixels."""
+    image = wx.Image(t, t)
+    image.InitAlpha()
+    image.SetAlpha(bytes(t * t))
+    gc = wx.GraphicsContext.Create(image)
+    gc.SetPen(wx.TRANSPARENT_PEN)
+    for couleur, x, y, w, h, r in (
+            (theme.PETROLE, 0, 0, 1, 1, .2),
+            (theme.PAGE, .36, .16, .46, .68, .04),
+            (theme.PETROLE, .45, .3, .28, .09, .02),
+            (theme.PETROLE, .45, .5, .2, .09, .02),
+            (theme.AMBRE, .12, .2, .16, .6, .08)):
+        gc.SetBrush(wx.Brush(wx.Colour(couleur)))
+        gc.DrawRoundedRectangle(x * t, y * t, w * t, h * t, r * t)
+    gc.Flush()
+    return image
+
+
 def icone() -> wx.IconBundle:
-    """L'icône de la fenêtre : une page et son repère ambre."""
+    """L'icône de la fenêtre."""
     lot = wx.IconBundle()
     for t in (16, 20, 24, 32, 48, 64):
-        image = wx.Image(t, t)
-        image.InitAlpha()
-        image.SetAlpha(bytes(t * t))
-        gc = wx.GraphicsContext.Create(image)
-        gc.SetPen(wx.TRANSPARENT_PEN)
-        for couleur, x, y, w, h, r in (
-                (theme.PETROLE, 0, 0, 1, 1, .2),
-                (theme.PAGE, .36, .16, .46, .68, .04),
-                (theme.PETROLE, .45, .3, .28, .09, .02),
-                (theme.PETROLE, .45, .5, .2, .09, .02),
-                (theme.AMBRE, .12, .2, .16, .6, .08)):
-            gc.SetBrush(wx.Brush(wx.Colour(couleur)))
-            gc.DrawRoundedRectangle(x * t, y * t, w * t, h * t, r * t)
-        gc.Flush()
-        del gc
         icon = wx.Icon()
-        icon.CopyFromBitmap(wx.Bitmap(image))
+        icon.CopyFromBitmap(wx.Bitmap(image_icone(t)))
         lot.AddIcon(icon)
     return lot

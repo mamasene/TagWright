@@ -11,7 +11,7 @@ from ..core import (
     arbre, balisage, detection_tableaux, edition, emplacement, fil,
     interactifs, lecture, listes, parcours, signets)
 from ..core.structure import trouver_noeud_par_objgen
-from .a11y import announce
+from .a11y import boite, announce
 from .attente import executer_avec_attente
 from .vues import JUGER, LECTURE, LIVRER
 
@@ -20,6 +20,7 @@ class Corrections:
 
     def __init__(self, fenetre):
         self.f = fenetre
+        self._lieux = (None, None, {})   # (pages, rapport, {objet: lieu})
 
     # -------------------------------------------------------------- outils
     @property
@@ -40,7 +41,7 @@ class Corrections:
         return True
 
     def _dire(self, message, titre):
-        wx.MessageBox(message, titre, wx.OK | wx.ICON_INFORMATION, self.f)
+        boite(message, titre, wx.OK | wx.ICON_INFORMATION, self.f)
 
     def _choisi(self):
         """L'élément sélectionné dans l'arbre, ou None après explication."""
@@ -247,7 +248,7 @@ class Corrections:
                    f"{r['decrits']} description(s) écrite(s).")
         if r["sans_texte"]:
             message += (
-                f"\n\n{r['sans_texte']} lien(s) n'ont pas pu être reliés à "
+                f"\n\n{r['sans_texte']} lien(s) non relié(s) à "
                 "leur texte, dessiné d'un seul bloc avec ce qui l'entoure. "
                 "Ils sont annoncés par leur description, après ce texte.")
         self._dire(message, "Liens et champs")
@@ -264,7 +265,7 @@ class Corrections:
                     self.doc._pdf, executer_avec_attente(
                         self.f, "Lecture du contenu des pages…", self._pages))
             except Exception as e:
-                wx.MessageBox(f"L'analyse a échoué : {e}", "Erreur",
+                boite(f"L'analyse a échoué : {e}", "Erreur",
                               wx.OK | wx.ICON_ERROR)
                 return
             if not resultats:
@@ -301,9 +302,9 @@ class Corrections:
                        "construisent à partir des titres.", "Signets")
             return
         presents = signets.compter(self.doc._pdf)
-        rep = wx.MessageBox(
+        rep = boite(
             f"Créer {len(plan)} signet(s), un par titre ?\n\n"
-            + (f"Les {presents} signet(s) actuels seront remplacés."
+            + (f"{presents} signet(s) actuel(s) : remplacement."
                if presents else "Le document n'a pas encore de signets."),
             "Signets", wx.YES_NO | wx.ICON_QUESTION, self.f)
         if rep != wx.YES:
@@ -343,12 +344,26 @@ class Corrections:
         except Exception:
             return page, []                      # un dessin, rien de plus
 
+    def _lieu(self, noeud):
+        """emplacement.situer(), gardé tant que le document ne change pas."""
+        pages, rapport = self._pages(), self.f._rapport
+        if self._lieux[0] is not pages or self._lieux[1] is not rapport:
+            self._lieux = (pages, rapport, {})
+        connus, cle = self._lieux[2], noeud._obj.objgen
+        if cle == (0, 0):                    # objet direct : sans numéro
+            return emplacement.situer(self.doc._pdf, noeud._obj, pages)
+        if cle not in connus:
+            connus[cle] = emplacement.situer(self.doc._pdf, noeud._obj, pages)
+        return connus[cle]
+
     def decrire(self, noeud) -> str:
         if noeud is None or noeud._obj is None:
             return ""
         try:
-            return emplacement.decrire(self.doc._pdf, noeud._obj,
-                                       self._pages())
+            pages = self._pages()
+            return emplacement.decrire(
+                self.doc._pdf, noeud._obj, pages,
+                self._lieu(noeud) if pages is not None else None)
         except Exception:
             return "Emplacement inconnu."
 
@@ -357,11 +372,10 @@ class Corrections:
         if noeud is None or noeud._obj is None:
             return None, None
         try:
-            boites = emplacement.localiser(self.doc._pdf, noeud._obj,
-                                           self._pages())
+            lieu = self._lieu(noeud)
         except Exception:
             return None, None
-        return next(iter(boites.items()), (None, None))
+        return (lieu[0][0], lieu[1]) if lieu else (None, None)
 
     # ------------------------------------------------------------ parcours
     def parcours(self):

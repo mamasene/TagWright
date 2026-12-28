@@ -189,7 +189,7 @@ def test_liens_et_champs(ouvrir, monkeypatch):
         assert dlg._textes[0] == "Guide complet, site Exemple"
     _repondre(monkeypatch, InteractifsDialog, wx.ID_OK, relire)
     f.corrections.liens()
-    assert "2 élément(s) balisé(s)" in f.messages[-1]
+    assert "2 éléments balisés" in f.messages[-1]
     forme = _forme(_document(f))
     assert "Link" in forme and "Form" in forme
     textes = {str(a.get("/Contents") or a.get("/TU"))
@@ -253,7 +253,13 @@ def test_apercu(ouvrir):
     f._montrer_apercu(True)
     _choisir(f, 1)
     assert f.apercu._page == 0 and f.apercu._boite
-    _, echelle, image = f.apercu._bitmap(400, 400)
+    cle = (0, (400, 400))
+    f.apercu._demander(cle)              # dessinée dans un autre fil
+    fin = time.monotonic() + 10
+    while cle not in f.apercu._images and time.monotonic() < fin:
+        wx.Yield()
+        time.sleep(0.01)
+    _, image = f.apercu._images[cle]
     assert image.IsOk() and max(image.Width, image.Height) <= 401
     assert not f.apercu.AcceptsFocus()
     f._montrer_apercu(False)
@@ -578,7 +584,7 @@ def test_auditer_un_dossier(ouvrir, tmp_path, monkeypatch):
             "documents": 2, "avec_erreurs": 1, "echecs": 0}}))
     f._auditer_dossier()
     assert recu[0] == ([str(tmp_path / "s")], str(tmp_path / "r"))
-    assert "2 document(s)" in f.messages[-1]
+    assert "2 documents audités" in f.messages[-1]
     assert recu[1].startswith("file:") and recu[1].endswith("index.html")
 
 

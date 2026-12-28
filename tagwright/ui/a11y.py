@@ -11,6 +11,7 @@ on le fait ICI, à un seul endroit, plutôt que dispersé dans tout le code.
 
 import wx
 
+from ..core.mots import accorder
 from .notification import notifier
 
 
@@ -25,6 +26,7 @@ def announce(message: str) -> None:
     À réserver à ce que le lecteur d'écran ne dit pas déjà : pour un simple
     déplacement du focus, utiliser indiquer().
     """
+    message = accorder(message)
     indiquer(message)
     fenetre = wx.GetActiveWindow()
     if fenetre is None and wx.GetApp() is not None:
@@ -35,7 +37,12 @@ def announce(message: str) -> None:
 
 def indiquer(message: str) -> None:
     """Écrit un message dans la barre d'état, sans le faire dire."""
-    wx.LogStatus(message.replace("%", "%%"))
+    wx.LogStatus(accorder(message).replace("%", "%%"))
+
+
+def boite(message: str, *args, **options) -> int:
+    """wx.MessageBox, le texte accordé avec ses nombres."""
+    return wx.MessageBox(accorder(message), *args, **options)
 
 
 def set_accessible_name(window: wx.Window, name: str) -> None:

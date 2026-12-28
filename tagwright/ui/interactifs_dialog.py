@@ -3,6 +3,7 @@
 import wx
 
 from ..core.interactifs import CHAMP, LIEN
+from . import theme
 from .a11y import set_accessible_name
 
 
@@ -57,6 +58,7 @@ class InteractifsDialog(wx.Dialog):
         bas.Realize()
         s.Add(bas, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        theme.habiller(self)
 
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         self.champ.Bind(wx.EVT_TEXT, self._sur_texte)

@@ -15,7 +15,7 @@ Tout est labellisé et utilisable au clavier pour NVDA.
 import wx
 from wx.lib.scrolledpanel import ScrolledPanel
 from . import theme
-from .a11y import indiquer, set_accessible_name
+from .a11y import boite, indiquer, set_accessible_name
 from ..core import edition
 
 
@@ -80,11 +80,12 @@ class PropertiesPanel(ScrolledPanel):
 
         # Boutons d'action
         boutons = wx.WrapSizer(wx.HORIZONTAL)
-        self.btn_appliquer = wx.Button(self, label="A&ppliquer les modifications")
+        self.btn_appliquer = theme.principal(
+            wx.Button(self, label="A&ppliquer"))
         self.btn_appliquer.Bind(wx.EVT_BUTTON, self._on_appliquer)
         boutons.Add(self.btn_appliquer, 0, wx.RIGHT | wx.BOTTOM, 6)
 
-        self.btn_artefact = wx.Button(self, label="Marquer comme déc&oratif (artefact)")
+        self.btn_artefact = wx.Button(self, label="Rendre déc&oratif…")
         self.btn_artefact.Bind(wx.EVT_BUTTON, self._on_artefact)
         boutons.Add(self.btn_artefact, 0)
         sizer.Add(boutons, 0, wx.EXPAND | wx.ALL, 6)
@@ -208,7 +209,7 @@ class PropertiesPanel(ScrolledPanel):
             else:
                 editer()
         except edition.EditionError as e:
-            wx.MessageBox(str(e), "Édition impossible", wx.OK | wx.ICON_ERROR)
+            boite(str(e), "Édition impossible", wx.OK | wx.ICON_ERROR)
             return
         # Synchroniser aussi l'état « validé » avec la case, pour que cocher la
         # case puis Appliquer donne un résultat cohérent (un seul flux).
@@ -222,7 +223,7 @@ class PropertiesPanel(ScrolledPanel):
     def _on_artefact(self, event):
         if self._noeud is None:
             return
-        rep = wx.MessageBox(
+        rep = boite(
             "Marquer cet élément comme décoratif (artefact) ?\n\n"
             "Il sera ignoré par les lecteurs d'écran et sortira de l'arbre. À "
             "réserver aux éléments purement décoratifs. Ctrl+Z annule.",

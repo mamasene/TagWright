@@ -10,6 +10,7 @@ import sys
 
 import wx
 
+from ..core.mots import accorder
 from . import dessin
 
 ENCRE = "#14262B"
@@ -152,16 +153,34 @@ def defilement(champ):
     champ.Bind(wx.EVT_SIZE, plus_tard)
 
 
-def habiller(fenetre, couleur=PAGE):
-    """Le même fond pour une vue et les panneaux qu'elle contient."""
-    if isinstance(fenetre, (wx.Panel, wx.SplitterWindow, wx.BookCtrlBase)):
+def habiller(fenetre, couleur=PAGE, action=None):
+    """Le même aspect pour une vue ou un dialogue, et tout ce qu'il contient.
+    action : le bouton à mettre en avant dans un dialogue, sinon celui
+    d'Entrée ou OK. « Fermer » n'est jamais mis en avant.
+    """
+    if isinstance(fenetre, wx.Dialog):
+        fond(fenetre, couleur)
+        action = action or fenetre.GetDefaultItem() \
+            or wx.Window.FindWindowById(wx.ID_OK, fenetre)
+        if isinstance(action, wx.Button) \
+                and action.GetLabelText() != "Fermer":
+            principal(action)
+    elif isinstance(fenetre, (wx.Panel, wx.SplitterWindow, wx.BookCtrlBase)):
         fond(fenetre, couleur)
     elif isinstance(fenetre, wx.Button):
         aerer(fenetre)
         peindre_bouton(fenetre)
+    elif isinstance(fenetre, wx.StaticText):
+        if "(s)" in fenetre.GetLabel():
+            fenetre.SetLabel(accorder(fenetre.GetLabel()))
+    elif isinstance(fenetre, wx.ListCtrl):
+        if fenetre.InReportView() \
+                and fenetre.GetImageList(wx.IMAGE_LIST_SMALL) is None:
+            rangees(fenetre, 26)
     elif isinstance(fenetre, wx.TextCtrl):
         if not fenetre.IsEditable():
             fond(fenetre, MARGE)         # se lit, ne s'écrit pas
+            fenetre.SetMargins(fenetre.FromDIP(6))
         if fenetre.IsMultiLine() and not fenetre.HasFlag(wx.TE_NO_VSCROLL):
             defilement(fenetre)
     for enfant in fenetre.GetChildren():
@@ -190,6 +209,15 @@ def rangees(liste, hauteur=28):
         image.SetAlpha(bytes(alpha))
         images.Add(wx.Bitmap(image))
     liste.AssignImageList(images, wx.IMAGE_LIST_SMALL)
+
+
+def rangees_arbre(arbre, hauteur=26):
+    """Des lignes aérées, comme celles des listes."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.SendMessageW(
+            ctypes.c_void_p(arbre.GetHandle()), 0x111B,
+            ctypes.c_size_t(arbre.FromDIP(hauteur)), 0)
 
 
 def etirer(liste, colonne, retrait=4):

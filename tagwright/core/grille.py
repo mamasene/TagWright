@@ -19,6 +19,7 @@ import os
 from dataclasses import dataclass, field
 
 from . import regles
+from .mots import accorder
 
 _FICHIER = os.path.join(os.path.dirname(__file__), "referentiels",
                         "rapdf-1.1.json")
@@ -151,8 +152,8 @@ class Couverture:
                  f"{self.sans_objet} sans objet")
         if self.non_testes:
             texte += f", {self.non_testes} NON TESTÉ(S)"
-        return (f"{texte}. {self.a_juger} critère(s) sur {self.criteres} "
-                "attendent votre jugement.")
+        return accorder(f"{texte}. {self.a_juger} critère(s) à juger sur "
+                        f"{self.criteres}.")
 
 
 def couverture(rapport, lignes) -> Couverture:

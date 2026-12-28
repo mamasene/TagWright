@@ -4,13 +4,34 @@ Aperçu de la page, avec l'élément choisi encadré.
 Destiné aux auditeurs voyants. Tout ce qu'il montre est dit en toutes lettres
 dans le champ « Emplacement et apparence » des propriétés. Il ne prend jamais le
 focus clavier.
+
+La page est dessinée à part, dans un autre fil : une page chargée ne fige pas la
+fenêtre, donc ne fait pas attendre le lecteur d'écran.
 """
+
+import threading
 
 import pypdfium2
 import wx
 
 from ..core.garde_fou import PDFIUM
 from . import theme
+
+GARDEES = 8          # pages déjà dessinées, gardées en mémoire
+
+
+def _dessiner_page(donnees, page, zone) -> tuple:
+    """(échelle, largeur, hauteur, octets RVB)"""
+    with PDFIUM:
+        pdf = pypdfium2.PdfDocument(donnees)
+        try:
+            feuille = pdf[page]
+            w, h = feuille.get_size()
+            echelle = max(min(zone[0] / w, zone[1] / h), 0.05)
+            rendu = feuille.render(scale=echelle).to_pil().convert("RGB")
+        finally:
+            pdf.close()
+    return echelle, rendu.width, rendu.height, rendu.tobytes()
 
 
 class ApercuPanel(wx.Panel):
@@ -21,7 +42,9 @@ class ApercuPanel(wx.Panel):
         self._chemin = None
         self._page = None
         self._boite = None
-        self._image = None          # (page, échelle, bitmap)
+        self._donnees = None
+        self._images = {}           # (page, zone) -> (échelle, bitmap), ou None
+        self._en_cours = None       # ce que l'autre fil dessine
         self.Bind(wx.EVT_PAINT, self._dessiner)
         self.Bind(wx.EVT_SIZE, lambda e: (self.Refresh(), e.Skip()))
 
@@ -32,7 +55,8 @@ class ApercuPanel(wx.Panel):
 
     def ouvrir(self, chemin):
         """TagWright ne change jamais l'apparence : le fichier suffit."""
-        self._chemin, self._page, self._image = chemin, None, None
+        self._chemin, self._page = chemin, None
+        self._donnees, self._images = None, {}
         self.Refresh()
 
     def montrer(self, page, boite):
@@ -48,20 +72,46 @@ class ApercuPanel(wx.Panel):
     def _annoter(self, dc, page, echelle):
         """À dessiner par-dessus la page (wx.Rect)."""
 
-    def _bitmap(self, largeur, hauteur):
-        pdf = pypdfium2.PdfDocument(self._chemin)
+    def _lire(self):
+        # Lu d'un coup : le fichier n'est pas retenu quand on l'enregistre.
+        if self._donnees is None:
+            with open(self._chemin, "rb") as f:
+                self._donnees = f.read()
+        return self._donnees
+
+    def _demander(self, cle):
+        """Fait dessiner la page dans un autre fil, une à la fois."""
+        if self._en_cours is not None:
+            return                       # la suivante sera demandée après
         try:
-            page = pdf[self._page]
-            w, h = page.get_size()
-            echelle = max(min(largeur / w, hauteur / h), 0.05)
-            if self._image is None \
-                    or self._image[:2] != (self._page, echelle):
-                rendu = page.render(scale=echelle).to_pil().convert("RGB")
-                self._image = (self._page, echelle, wx.Bitmap.FromBuffer(
-                    rendu.width, rendu.height, rendu.tobytes()))
-        finally:
-            pdf.close()
-        return self._image
+            donnees = self._lire()
+        except OSError:
+            self._images[cle] = None
+            self.Refresh()
+            return
+        self._en_cours = cle
+
+        def dessiner():
+            try:
+                image = _dessiner_page(donnees, *cle)
+            except Exception:
+                image = None
+            try:
+                wx.CallAfter(self._recevoir, donnees, cle, image)
+            except Exception:
+                pass                     # l'application vient de se fermer
+        threading.Thread(target=dessiner, daemon=True).start()
+
+    def _recevoir(self, donnees, cle, image):
+        if not self:
+            return
+        self._en_cours = None
+        if donnees is self._donnees:     # sinon, un autre document est ouvert
+            while len(self._images) >= GARDEES:
+                del self._images[next(iter(self._images))]
+            self._images[cle] = image and (
+                image[0], wx.Bitmap.FromBuffer(*image[1:]))
+        self.Refresh()
 
     def _dessiner(self, _event):
         dc = wx.AutoBufferedPaintDC(self)
@@ -73,18 +123,15 @@ class ApercuPanel(wx.Panel):
         if not self._chemin or self._page is None:
             return
         zone = self.GetClientSize()
-        # Pendant une analyse, le moteur de rendu est pris : ne pas l'attendre,
-        # la fenêtre se figerait. L'aperçu est redessiné ensuite.
-        if not PDFIUM.acquire(blocking=False):
+        cle = (self._page, (max(zone.width - 24 - self._marge(), 1),
+                            max(zone.height - 24, 1)))
+        if cle not in self._images:
+            self._demander(cle)
             return
-        try:
-            _, echelle, bitmap = self._bitmap(
-                zone.width - 24 - self._marge(), zone.height - 24)
-        except (pypdfium2.PdfiumError, OSError, ValueError):
+        if self._images[cle] is None:
             dc.DrawText("Aperçu impossible", 8, 8)
             return
-        finally:
-            PDFIUM.release()
+        echelle, bitmap = self._images[cle]
         gauche = (zone.width + self._marge() - bitmap.Width) // 2
         haut = 12
         dc.DrawBitmap(bitmap, gauche, haut)

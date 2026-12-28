@@ -1,4 +1,6 @@
 """Vue « À corriger » : la bonne correction, sur place, puis le suivant."""
+import time
+
 import pikepdf
 import pytest
 
@@ -300,7 +302,7 @@ def test_clavier(vue, monkeypatch):
 def test_vide_puis_ferme(vue):
     f, p = vue(TITRE)
     p.charger([], f.doc.chemin)
-    assert "critère(s) attendent" in p.detail.GetValue()
+    assert "critères à juger" in p.detail.GetValue()
     assert p._controle() is p.detail
     f._modifie = False
     f._sur_fermer_pdf(None)
@@ -346,3 +348,36 @@ def test_entree_arrive_jusqu_a_la_vue(vue, monkeypatch):
     e.SetKeyCode(wx.WXK_RETURN)
     assert p.texte.GetEventHandler().ProcessEvent(e)
     assert "DOC-04" not in _regles(p)
+
+
+def test_la_fiche_attend_que_le_curseur_se_pose(vue, monkeypatch):
+    """Tout travail pendant une flèche retarde ce que dit NVDA."""
+    f, p = vue(_images()[0])
+    _images()[1](f)
+    images = [x for x in p._problemes if x.regle == "IMG-01"]
+    p._choisir(p._problemes.index(images[0]))
+    monkeypatch.setattr(p.liste, "HasFocus", lambda: True)
+    p.repos.demander(images[1])
+    p.repos.demander(images[2])
+    assert p._courant is images[0]           # rien ne bouge en parcourant
+    e = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    e.SetKeyCode(wx.WXK_TAB)
+    p.repos._sur_touche(e)
+    assert p._courant is images[2]           # Tab va s'en servir
+    p.repos.demander(images[1])
+    boucle = wx.GUIEventLoop()               # les minuteurs en ont besoin
+    with wx.EventLoopActivator(boucle):
+        fin = time.monotonic() + 5
+        while p._courant is not images[1] and time.monotonic() < fin:
+            boucle.YieldFor(wx.EVT_CATEGORY_ALL)
+            time.sleep(0.01)
+    assert p._courant is images[1]           # le curseur s'est posé
+
+
+def test_la_fenetre_n_est_pas_recomposee(vue):
+    """Sinon chaque flèche fait redessiner toute la vue, et retarde NVDA."""
+    f, p = vue(_images()[0])
+    element = p                      # la liste, seule, évite le clignotement
+    while element is not None:
+        assert not element.IsDoubleBuffered()
+        element = element.GetParent()

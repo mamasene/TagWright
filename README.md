@@ -2,7 +2,7 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : 0.5.0.dev0, en développement.** Gardez toujours une copie de vos
+**Version actuelle : 0.5.0b1, version de test.** Gardez toujours une copie de vos
 documents.
 
 > **Balisage automatique : expérimental.** TagWright compare le texte, sa
@@ -107,10 +107,10 @@ Dans la vue Structure, le panneau de propriétés (à droite) est désormais
 - modifier son **rôle** (liste déroulante : H1, P, Figure, Table…) ;
 - saisir son **texte alternatif**, si c'est une image. Pour un titre, un
   paragraphe ou tout autre élément, ce champ n'apparaît pas ;
-- le **marquer comme décoratif** (artefact) s'il ne porte pas d'information :
+- le **rendre décoratif** (artefact) s'il ne porte pas d'information :
   il sort alors de l'arbre et son contenu est déclaré décoratif dans la page.
 
-Cliquez « Appliquer les modifications » (ou utilisez le bouton artefact).
+Cliquez « Appliquer » (ou utilisez le bouton artefact).
 Le marqueur de problème et l'audit se mettent à jour aussitôt.
 
 **Annuler et rétablir** : Ctrl+Z et Ctrl+Y, ou le menu Édition. Dans un champ de

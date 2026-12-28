@@ -10,8 +10,10 @@ from wx.lib.scrolledpanel import ScrolledPanel
 
 from ..core import contraste
 from ..core.emplacement import nommer_couleur
+from ..core.mots import accorder
 from . import theme
 from .a11y import announce, set_accessible_name
+from .repos import Repos
 
 
 def decrire_couleur(couleur) -> str:
@@ -50,10 +52,10 @@ class ContrastesPanel(ScrolledPanel):
     def charger(self, mesures):
         self._paires = contraste.paires([m for m in mesures if m.lisible])
         mauvais = sum(not p.pire.suffisant for p in self._paires)
-        self.intro.SetLabel(
-            f"{len(self._paires)} association(s) de couleurs dans ce "
-            f"document, dont {mauvais} au contraste insuffisant.\nMesuré sur "
-            "le texte des pages, pas sur celui des images ni des champs.")
+        nb = len(self._paires)
+        self.titre.SetLabel(accorder(
+            f"{mauvais} contraste(s) insuffisant(s) sur {nb}" if mauvais
+            else "Tous les contrastes suffisent"))
         self.liste.DeleteAllItems()
         for i, p in enumerate(self._paires):
             m = p.pire
@@ -88,8 +90,12 @@ class ContrastesPanel(ScrolledPanel):
 
     # ------------------------------------------------------ construction
     def _construire_liste(self, s, sur_aller):
-        self.intro = wx.StaticText(self, label="")
-        s.Add(self.intro, 0, wx.ALL, 8)
+        self.titre = theme.titre(self, taille=1.5)
+        s.Add(self.titre, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        portee = wx.StaticText(self, label=(
+            "Mesuré sur le texte des pages, pas sur celui des images ni des "
+            "champs."))
+        s.Add(portee, 0, wx.ALL, 8)
         etiquette = wx.StaticText(self, label=(
             "Ass&ociations, de la moins à la plus contrastée :"))
         s.Add(etiquette, 0, wx.LEFT, 8)
@@ -101,6 +107,7 @@ class ContrastesPanel(ScrolledPanel):
             self.liste.InsertColumn(i, nom, width=self.FromDIP(largeur))
         theme.rangees(self.liste)
         theme.etirer(self.liste, 4)
+        self.repos = Repos(self.liste, self._montrer)
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         s.Add(self.liste, 2, wx.EXPAND | wx.ALL, 10)
         exemples = wx.StaticText(self, label=(
@@ -121,7 +128,7 @@ class ContrastesPanel(ScrolledPanel):
                               lambda _e: sur_aller(self.choisie()))
             self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED,
                             lambda _e: sur_aller(self.choisie()))
-        self._de_la_liste = (self.intro, etiquette, self.liste, exemples,
+        self._de_la_liste = (self.titre, portee, etiquette, self.liste, exemples,
                              self.exemples, self.b_aller)
 
     def _construire_evaluateur(self, s):
@@ -163,9 +170,10 @@ class ContrastesPanel(ScrolledPanel):
     # ------------------------------------------------------------ actions
     def _sur_selection(self, event):
         if event.GetIndex() < len(self._paires):
-            self._montrer(self._paires[event.GetIndex()])
+            self.repos.demander(self._paires[event.GetIndex()])
 
     def _montrer(self, paire):
+        self.repos.annuler()
         m = paire.pire
         self._seuil = m.seuil
         vus = dict.fromkeys(f"Page {x.page + 1} : {x.texte}"
@@ -224,6 +232,7 @@ class ContrastesDialog(wx.Dialog):
         s.Add(wx.Button(self, wx.ID_CANCEL, "Fermer"), 0,
               wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizer(s)
+        theme.habiller(self)
         self.panneau.focus_premier()
 
     def _sur_aller(self, mesure):

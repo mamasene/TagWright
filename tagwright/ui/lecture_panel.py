@@ -15,11 +15,12 @@ class LecturePanel(wx.Panel):
         self._on_aller = on_aller_au_noeud
         self._noeuds = []
         s = wx.BoxSizer(wx.VERTICAL)
-        s.Add(wx.StaticText(self, label="Texte dans l'ordre de lecture :"), 0,
-              wx.LEFT | wx.TOP, 8)
+        s.Add(wx.StaticText(self, label=(
+            "Texte, Entrée pour aller à l'élément dans l'arbre :")), 0,
+            wx.LEFT, 8)
         self.texte = wx.TextCtrl(self, style=(
             wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP | wx.TE_RICH2))
-        set_accessible_name(self.texte, "Ordre de lecture")
+        set_accessible_name(self.texte, "Texte, Entrée pour aller à l'élément dans l'arbre")
         self.texte.Bind(wx.EVT_CHAR_HOOK, self._sur_touche)
         s.Add(self.texte, 1, wx.EXPAND | wx.ALL, 8)
         self.SetSizer(s)
