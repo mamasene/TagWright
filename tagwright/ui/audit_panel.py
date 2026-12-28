@@ -29,12 +29,11 @@ class AuditPanel(wx.Panel):
         self._entrees = []        # objets affichés, dans l'ordre des lignes
 
         s = wx.BoxSizer(wx.VERTICAL)
-        self.resume = wx.StaticText(
-            self, label="Ouvrez un PDF pour lancer l'analyse.")
-        f = self.resume.GetFont()
-        f.MakeBold()
-        self.resume.SetFont(f)
-        s.Add(self.resume, 0, wx.ALL, 8)
+        self.resume = theme.titre(self, taille=1.5)
+        s.Add(self.resume, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        self.couverture = wx.StaticText(self, label="", style=(
+            wx.ST_NO_AUTORESIZE | wx.ST_ELLIPSIZE_END))
+        s.Add(self.couverture, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
 
         ligne = wx.BoxSizer(wx.HORIZONTAL)
         ligne.Add(wx.StaticText(self, label="Affic&her :"), 0,
@@ -45,7 +44,7 @@ class AuditPanel(wx.Panel):
         ligne.Add(self.vue, 1)
         s.Add(ligne, 0, wx.EXPAND | wx.ALL, 8)
 
-        s.Add(wx.StaticText(self, label="Critères et contrôles :"), 0,
+        s.Add(wx.StaticText(self, label="Critères, Entrée pour juger :"), 0,
               wx.LEFT, 8)
         self.liste = wx.ListCtrl(self, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
         for i, (titre, largeur) in enumerate((
@@ -54,7 +53,7 @@ class AuditPanel(wx.Panel):
             self.liste.InsertColumn(i, titre, width=self.FromDIP(largeur))
         theme.rangees(self.liste)
         theme.etirer(self.liste, 1)
-        set_accessible_name(self.liste, "Critères et contrôles")
+        set_accessible_name(self.liste, "Critères, Entrée pour juger")
         s.Add(self.liste, 1, wx.EXPAND | wx.ALL, 8)
 
         self._construire_droite()
@@ -65,6 +64,7 @@ class AuditPanel(wx.Panel):
         self.liste.Bind(wx.EVT_LIST_ITEM_SELECTED, self._sur_selection)
         self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self.focus_verdict())
         self.Bind(wx.EVT_CHAR_HOOK, self._sur_touche)
+        self.Bind(wx.EVT_SIZE, self._sur_taille)
         self._titrer_vues()
         self.vue.SetSelection(CRITERES)
         self._montrer_detail(None)
@@ -109,6 +109,12 @@ class AuditPanel(wx.Panel):
         s.Add(boutons, 0, wx.EXPAND | wx.ALL, 8)
         p.SetSizer(s)
 
+    def _sur_taille(self, event):
+        # Fenêtre basse : la place va aux critères. Le menu « Afficher »
+        # donne les mêmes nombres.
+        self.couverture.Show(event.GetSize().height > self.FromDIP(450))
+        event.Skip()
+
     # ----------------------------------------------------------- contenu
     def charger_rapport(self, rapport, validations=None):
         self._resultats = list(getattr(rapport, "resultats", []))
@@ -117,7 +123,11 @@ class AuditPanel(wx.Panel):
         if not self._resultats:
             self.resume.SetLabel("Ouvrez un PDF pour lancer l'analyse.")
         else:
+            nb = self.a_juger
             self.resume.SetLabel(
+                f"{nb} critère{'s' if nb > 1 else ''} à juger" if nb
+                else "Tous les critères sont jugés")
+            self.couverture.SetLabel(
                 grille.couverture(rapport, self._criteres).phrase)
         self._titrer_vues()
         self._remplir(garder=True)

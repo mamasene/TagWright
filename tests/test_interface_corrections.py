@@ -420,26 +420,20 @@ def _zone(f, controle, sens=1):
 def test_vues_et_comptes(ouvrir):
     from tagwright.ui.vues import CORRIGER, DOCUMENT, JUGER
     f = ouvrir()
-    liste = f.vues.liste
+    onglets = f.vues.livre
     nb, a_juger = len(f._rapport.problemes), f.audit_panel.a_juger
-    assert liste.GetItemText(CORRIGER) == f"À corriger, {nb}"
-    assert liste.GetItemText(JUGER) == f"À juger, {a_juger}"
-    # Choisir une ligne montre la vue ; aller à une vue choisit la ligne.
-    liste.Select(LECTURE)
+    assert onglets.GetPageText(CORRIGER) == f"À corriger, {nb}"
+    assert onglets.GetPageText(JUGER) == f"À juger, {a_juger}"
+    onglets.SetSelection(LECTURE)
     assert f.vues.GetSelection() == LECTURE and f._lecture_a_jour
     f.aller(CORRIGER)
-    assert liste.GetFirstSelected() == CORRIGER
-    assert f.vues.titre.GetLabel() == "À corriger"
-    # Un clic dans le vide ne laisse pas la liste sans choix.
-    liste.Select(CORRIGER, 0)
-    _laisser_faire()
-    assert liste.GetFirstSelected() == CORRIGER
+    assert onglets.GetSelection() == CORRIGER
     # Vider la liste des problèmes change le compte et l'action conseillée.
     f.aller(DOCUMENT)
     assert str(nb) in f.document_panel.b_agir.GetLabel()
     f._rapport.problemes.clear()
     f._maj_vues()
-    assert liste.GetItemText(CORRIGER) == "À corriger"
+    assert onglets.GetPageText(CORRIGER) == "À corriger"
     assert f.document_panel.b_agir.GetLabel() == f"Juger {a_juger} critères"
     f.document_panel._action()
     assert f.vues.GetSelection() == JUGER
@@ -464,11 +458,65 @@ def test_f6_fait_le_tour(ouvrir):
     f = ouvrir()
     f.vues.SetSelection(STRUCTURE)
     v = f.vues
-    assert _zone(f, v.liste) == 1
+    assert _zone(f, v.livre) == 1
     assert _zone(f, f.tree_panel.tree) == 2
     assert _zone(f, f.props_panel.champ_alt) == 0
-    assert _zone(f, v.liste, -1) == 2
+    assert _zone(f, v.livre, -1) == 2
     assert _zone(f, f.props_panel.champ_alt, -1) == 1
+
+
+def _touche(code, ctrl=False, maj=False):
+    e = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    e.SetKeyCode(code)
+    e.SetControlDown(ctrl)
+    e.SetShiftDown(maj)
+    return e
+
+
+def test_clavier_des_onglets(ouvrir, monkeypatch):
+    f = ouvrir()
+    v, n = f.vues, f.vues.GetPageCount()
+    vus = []
+    # De n'importe quelle vue, dans les deux sens, et en boucle.
+    for sens, maj in ((1, False), (-1, True)):
+        for _ in range(n):
+            attendu = (v.GetSelection() + sens) % n
+            depart = v._zones()[1][0]
+            depart.GetEventHandler().ProcessEvent(
+                _touche(wx.WXK_TAB, True, maj))
+            assert v.GetSelection() == attendu
+            vus.append(attendu)
+    assert set(vus) == set(range(n))
+    # Tab seul n'est pas pris ; Entrée n'agit que sur un onglet.
+    entrees = []
+    monkeypatch.setattr(v, "entrer", lambda: entrees.append(1))
+    ici = v.GetSelection()
+    v.ProcessEvent(_touche(wx.WXK_TAB))
+    monkeypatch.setattr(wx.Window, "FindFocus",
+                        staticmethod(lambda: f.document_panel.b_agir))
+    v.ProcessEvent(_touche(wx.WXK_RETURN))
+    assert v.GetSelection() == ici and not entrees
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: v.livre))
+    v.ProcessEvent(_touche(wx.WXK_RETURN))
+    assert entrees == [1]
+
+
+def test_avant_de_livrer(ouvrir):
+    from tagwright.ui.vues import CORRIGER, LIVRER
+    f = ouvrir()
+    f.aller(LIVRER)
+    p = f.livrer_panel
+    nb = len(f._rapport.problemes)
+    assert p.liste.GetItemText(0, 1) == f"{nb} à corriger"
+    assert p.liste.GetItemText(2, 1) == "enregistré"
+    f._marquer_modifie()
+    f._maj_vues()
+    assert "non enregistrées" in p.liste.GetItemText(2, 1)
+    p.focus_liste()
+    e = wx.ListEvent(wx.wxEVT_LIST_ITEM_ACTIVATED, p.liste.GetId())
+    e.SetIndex(0)
+    p.liste.ProcessEvent(e)
+    assert f.vues.GetSelection() == CORRIGER
 
 
 def test_accueil_et_documents_recents(ouvrir, tmp_path, monkeypatch):
@@ -477,11 +525,11 @@ def test_accueil_et_documents_recents(ouvrir, tmp_path, monkeypatch):
     chemin = f.doc.chemin
     accueil = f.accueil
     f._sur_fermer_pdf(None)
-    assert accueil.IsShown() and not f.vues.droite.IsShown()
+    assert accueil.IsShown() and not f.vues.livre.IsShown()
     assert not accueil.liste.IsShown()
     f.ouvrir_chemin(chemin)
     _laisser_faire()
-    assert not accueil.IsShown() and f.vues.droite.IsShown()
+    assert not accueil.IsShown() and f.vues.livre.IsShown()
     f.ouvrir_chemin(chemin)                      # une seule fois dans la liste
     f._sur_fermer_pdf(None)
     assert accueil.liste.GetItemCount() == 1
@@ -506,7 +554,7 @@ def test_vue_sans_document(fenetre, monkeypatch):  # noqa: F811
 def test_vue_couleurs(ouvrir):
     from tagwright.ui.vues import COULEURS
     f = ouvrir(TEXTE + b"0.7 g " + ligne(50, 500, "Texte trop clair"))
-    assert f.vues.liste.GetItemText(COULEURS) == "Couleurs, 1"
+    assert f.vues.livre.GetPageText(COULEURS) == "Couleurs, 1"
     f._voir_couleurs()
     p = f.couleurs_panel
     assert p.liste.GetItemText(0) == "Insuffisant"
@@ -590,7 +638,7 @@ def test_fil_sans_balise(ouvrir):
     assert "sans aucune balise" in f.document_panel.legende.GetLabel()
 
 
-def _demander_dessin(controle, etape, ligne=0):
+def _demander_dessin(controle, etape):
     """Ce que fait Windows avant de dessiner ; rend la réponse."""
     import ctypes
     from tagwright.ui import dessin
@@ -598,7 +646,7 @@ def _demander_dessin(controle, etape, ligne=0):
     d = dessin._Demande()
     d.entete.fenetre = controle.GetHandle()
     d.entete.code = dessin._NM_CUSTOMDRAW
-    d.etape, d.hdc, d.ligne = etape, dc.GetHandle(), ligne
+    d.etape, d.hdc = etape, dc.GetHandle()
     d.rect.right, d.rect.bottom = 200, 40
     envoyer = ctypes.windll.user32.SendMessageW
     envoyer.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t,
@@ -610,16 +658,11 @@ def _demander_dessin(controle, etape, ligne=0):
 def test_controles_peints(ouvrir, monkeypatch):
     from tagwright.ui import dessin
     f = ouvrir()
-    vues, bouton = f.vues.liste, f.document_panel.b_agir
-    assert _demander_dessin(vues, dessin._AVANT) == dessin._DEMANDER_LIGNES
-    for rang in range(vues.GetItemCount()):
-        assert _demander_dessin(vues, dessin._AVANT_LIGNE, rang) \
-            == dessin._DEJA_FAIT
+    bouton = f.document_panel.b_agir
     assert _demander_dessin(bouton, dessin._AVANT) == dessin._DEJA_FAIT
     # Un dessin qui échoue rend la main à Windows, sans rien casser.
-    _, _, par_ligne = dessin._peints[bouton.GetHandle()]
     monkeypatch.setitem(dessin._peints, bouton.GetHandle(),
-                        (bouton, lambda *a: 1 / 0, par_ligne))
+                        (bouton, lambda *a: 1 / 0))
     assert _demander_dessin(bouton, dessin._AVANT) != dessin._DEJA_FAIT
 
 

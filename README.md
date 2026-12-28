@@ -22,8 +22,9 @@ leur fiabilité mesurée sont dans [docs/REGLES.md](docs/REGLES.md).
 ## Ce que TagWright sait faire maintenant
 
 À l'ouverture d'un PDF (Ctrl+O), TagWright lit ses métadonnées ET sa
-structure réelle, puis montre sept vues. La liste des vues est à gauche : flèches
-pour choisir, Entrée pour entrer dans la vue, ou Ctrl+1 à Ctrl+7 pour y aller
+structure réelle, puis montre sept vues. Chaque vue a son onglet :
+Ctrl+Tab et Ctrl+Maj+Tab passent de l'un à l'autre, comme les flèches quand on est
+sur un onglet ; Tab ou Entrée va dans la vue. Ctrl+1 à Ctrl+7 y vont
 directement. F6 passe d'une zone à l'autre. Chaque vue dit ce qu'il y reste à
 faire, par exemple « À corriger, 12 ».
 

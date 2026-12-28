@@ -33,7 +33,7 @@ class MetadataPanel(wx.Panel):
         sizer.Add(theme.soustitre(self, "Informations du document"), 0,
                   wx.EXPAND | wx.ALL, 8)
 
-        grille = wx.FlexGridSizer(cols=2, vgap=10, hgap=8)
+        grille = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
         grille.AddGrowableCol(1, 1)
 
         # --- Titre ---

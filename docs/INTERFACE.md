@@ -8,6 +8,8 @@ Analyse faite le 27 décembre 2026 sur la version en développement. Chaque écr
 - **À juger** (28 décembre) : Entrée va aux verdicts « Conforme », « Non conforme », « Non applicable ». En donner un l'enregistre et passe au critère suivant ; Échap revient à la liste.
 - **Les menus** (28 décembre) : « Outils » est remplacé par « Corriger » (créer ce qui manque, puis corriger ce qui existe) et « Vérifier » (parcours guidé, analyse, contrastes).
 - **L'aspect** (28 décembre) : voir « Le fil de lecture » plus bas.
+- **Les onglets sont revenus** (28 décembre). Une liste de vues, à gauche, les avait remplacés. À l'essai avec NVDA, les onglets se sont montrés plus confortables : Ctrl+Tab de partout, flèches sur l'onglet, « 2 sur 7 » dit par Windows. Le bandeau prend aussi moins de place : la page du PDF est plus grande.
+- **Livrer** commence par « Avant de livrer » : ce qui reste à corriger, à juger, à enregistrer et à valider. Entrée, sur les deux premières lignes, va à la vue concernée.
 - Le contraste élevé de Windows est lu au démarrage de TagWright.
 
 ## Ce qui marche, et qu'il faut garder
@@ -42,7 +44,7 @@ Avec NVDA, corriger dix images sans description donnerait ceci :
 
 Trois zones, dans cet ordre au clavier. F6 passe de l'une à l'autre.
 
-1. **La liste des vues**, à gauche, remplace les onglets. Flèches pour choisir, Ctrl+1 à Ctrl+7 pour y aller directement. Chaque vue dit ce qu'il y reste à faire, par exemple « À corriger, 12 ».
+1. **Les onglets**, en haut, un par vue. Ctrl+Tab ou flèches pour choisir, Ctrl+1 à Ctrl+7 pour y aller directement. Chaque onglet dit ce qu'il y reste à faire, par exemple « À corriger, 12 ».
 2. **La liste de travail**, au centre : problèmes, critères, arbre ou lecture, selon la vue.
 3. **L'élément choisi**, à droite : de quoi il s'agit, où il est, l'aperçu, et le contrôle qui sert à le corriger. Jamais un renvoi vers un autre écran.
 
@@ -69,7 +71,7 @@ Les six vues :
 
 Tout le reste s'efface :
 
-- **Couleur** : la barre des vues est bleu pétrole, avec un repère ambre sur la vue choisie. L'ambre ne sert que sur ce fond sombre.
+- **Couleur** : le bandeau est bleu pétrole. Les onglets y sont les intercalaires d'un dossier : celui qui est ouvert est blanc et se fond dans la page. L'ambre marque ce qui reste à corriger, et ne sert que sur ce fond sombre.
 - **Titres** : Bahnschrift, le dessin des panneaux routiers, fait pour être lu de loin ; elle est dans Windows. Le texte garde la police du système, un dixième plus grande que le réglage de Windows.
 - **Focus** : un anneau épais de deux pixels, détaché du bouton.
 - **Alignement** : à gauche, partout. Aucune description coupée : elle passe à la ligne.
@@ -85,13 +87,13 @@ Tout le reste s'efface :
 | Gris, contours et boutons inactifs | #526A6F | 5,75 pour 1 | 5,09 pour 1 |
 | Fond de marge | #EDF2F2 | sans objet | sans objet |
 
-Sur la barre des vues (#0B2E35, vue choisie #1D5059), le blanc et l'ambre (#FFC24B) dépassent 4,5 pour 1.
+Sur le bandeau (#0B2E35, onglet survolé #1D5059), le blanc et l'ambre (#FFC24B) dépassent 4,5 pour 1.
 
 Un état s'écrit toujours en toutes lettres ; la couleur ne fait que le confirmer. En contraste élevé, TagWright abandonne sa palette et prend celle de Windows. Le thème sombre attend la version de wxPython qui sait mettre en sombre les menus et les listes de Windows : le faire à moitié donnerait une fenêtre à deux couleurs.
 
 ## Ce qu'on ne fera pas
 
-- Pas de contrôle fabriqué à la main là où Windows en a un : il deviendrait muet pour un lecteur d'écran. TagWright peint les boutons et la liste des vues, mais ce sont ceux de Windows (`tagwright/ui/dessin.py`).
+- Pas de contrôle fabriqué à la main là où Windows en a un : il deviendrait muet pour un lecteur d'écran. TagWright peint les boutons et les onglets, mais ce sont ceux de Windows (`tagwright/ui/dessin.py`, `tagwright/ui/vues.py`).
 - Pas de bouton réduit à une icône.
 - Pas de changement des touches connues (Ctrl+O, Ctrl+Z, F5 à F9), sauf F6. Elle deviendrait « zone suivante », comme dans Windows. L'arbre passerait à Ctrl+4.
 
@@ -100,7 +102,7 @@ Un état s'écrit toujours en toutes lettres ; la couleur ne fait que le confirm
 Chaque étape laisse une application utilisable, et se termine par un essai avec NVDA.
 
 1. **Corriger sur place (fait).** La vue « À corriger », avec le contrôle de correction à droite et le passage au problème suivant. C'est le plus grand gain.
-2. **La nouvelle navigation (fait).** La liste des vues remplace les onglets ; accueil et documents récents.
+2. **La nouvelle navigation (fait).** Une liste de vues, puis des onglets redessinés ; accueil et documents récents.
 3. **À juger et Livrer (fait).** Les critères un par un, puis la vue de fin.
 4. **L'aspect (fait, sauf le thème sombre).** Palette, tailles, page visible au départ, contraste élevé, fil de lecture.
 5. **Rangement des menus (fait)**, puis essai par trois auditeurs, dont au moins un utilisateur de lecteur d'écran.

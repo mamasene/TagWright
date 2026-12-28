@@ -32,7 +32,7 @@ class DocumentPanel(ScrolledPanel):
         ligne.Add(self.b_parcours, 0)
         s.Add(ligne, 0, wx.LEFT | wx.RIGHT, 8)
 
-        s.AddSpacer(24)
+        s.AddSpacer(16)
         s.Add(theme.soustitre(self, "État du document"), 0,
               wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         self.etat = wx.TextCtrl(self, style=(
@@ -45,7 +45,7 @@ class DocumentPanel(ScrolledPanel):
         s.Add(self.etat, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
 
         self.metadonnees = MetadataPanel(self, on_modifie=on_modifie)
-        s.Add(self.metadonnees, 1, wx.EXPAND | wx.TOP, 16)
+        s.Add(self.metadonnees, 1, wx.EXPAND | wx.TOP, 8)
         deux = wx.BoxSizer(wx.HORIZONTAL)
         deux.Add(s, 6, wx.EXPAND)
         d = self.a_droite = wx.BoxSizer(wx.VERTICAL)

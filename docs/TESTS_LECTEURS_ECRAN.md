@@ -32,12 +32,13 @@ Version testée : … Lecteur d'écran et version : … Windows : … Date : …
 | 23 | Échap depuis le champ | Le retour à la liste |
 | 24 | Ctrl+Z dans la liste | « Annulé », puis le problème revenu |
 | 25 | Démarrer TagWright | « Ouvrir un PDF, bouton » |
-| 26 | F6 jusqu'à la liste des vues, puis flèches | « Vues, liste », puis chaque vue et ce qu'il y reste à faire |
-| 27 | Entrée sur une vue | Le premier contrôle utile de cette vue |
+| 26 | Ctrl+Tab depuis n'importe où, puis flèches gauche et droite | « À corriger, 4, onglet, sélectionné, 2 sur 7 », et ainsi pour chaque vue |
+| 27 | Entrée sur un onglet | Le premier contrôle utile de cette vue |
 | 28 | Fermer le PDF, puis Tab | L'accueil, puis la liste des documents récents |
 | 29 | Ctrl+3, puis Entrée sur un critère | « Conforme, bouton » ; Tab mène aux autres verdicts |
 | 30 | Entrée sur un verdict | Le critère suivant, puis le verdict donné et le nombre restant |
 | 31 | Échap depuis un verdict | Le retour à la liste, sans rien juger |
+| 32 | Ctrl+7, puis flèches | « Avant de livrer, liste », puis chaque étape et son état |
 
 À vérifier aussi, sans lecteur d'écran :
 

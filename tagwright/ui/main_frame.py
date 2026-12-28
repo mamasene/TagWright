@@ -1,9 +1,8 @@
 """
 Fenêtre principale de TagWright.
 
-Une liste de vues à gauche, la vue choisie à droite (vues.py). Les opérations qui
-touchent au contenu des pages passent par _executer (contrôle du texte et du
-rendu) ; les petites éditions par _editer. Toutes sont annulables.
+Un onglet par vue (vues.py). Les opérations qui touchent au
+contenu des pages passent par _executer (contrôle du texte et du rendu) ; les petites éditions par _editer. Toutes sont annulables.
 """
 
 import os
@@ -281,20 +280,16 @@ class MainFrame(wx.Frame):
         self.document_panel = DocumentPanel(
             v.livre, self._marquer_modifie, self.corrections.parcours)
         self.metadata_panel = self.document_panel.metadonnees
-        v.AddPage(self.document_panel, "Document",
-                  "Où en est ce document, et quoi faire ensuite.", (
+        v.AddPage(self.document_panel, "Document", zones=(
                       (self.document_panel, self.document_panel.focus_action),
                   ))
 
         self.corriger_panel = c = CorrigerPanel(v.livre, ActionsCorriger(self))
-        v.AddPage(c, "À corriger",
-                  "Entrée va à la correction, Échap revient à la liste.", (
+        v.AddPage(c, "À corriger", zones=(
                       (c.liste, c.focus_liste), (c.droite, c.focus_correction)))
 
         self.audit_panel = a = AuditPanel(v.livre, on_juger=self._consigner)
-        v.AddPage(a, "À juger",
-                  "Ce que seule une personne peut dire. Entrée va au verdict, "
-                  "Échap revient à la liste.", (
+        v.AddPage(a, "À juger", zones=(
                       (a.liste, a.focus_liste), (a.droite, a.focus_verdict)))
 
         page = self._creer_structure(v.livre)
@@ -320,11 +315,10 @@ class MainFrame(wx.Frame):
 
         self.livrer_panel = LivrerPanel(
             v.livre, self._creer_verapdf, self._sur_enregistrer_sous,
-            self._sur_rapport_audit)
+            self._sur_rapport_audit, self.aller)
         v.AddPage(self.livrer_panel, "Livrer",
-                  "Enregistrer, valider, rendre compte.", (
-                      (self.livrer_panel,
-                       self.livrer_panel.b_enregistrer.SetFocus),))
+                  "Entrée, sur une ligne, va là où la finir.", (
+                      (self.livrer_panel, self.livrer_panel.focus_liste),))
         v.habiller()
         v.ouvert(False)
 
@@ -463,8 +457,18 @@ class MainFrame(wx.Frame):
         self.vues.compter(CORRIGER, len(problemes))
         self.vues.compter(JUGER, a_juger)
         self.vues.compter(COULEURS, faibles)
-        self.vues.presenter(self.doc.nom_fichier, sauve)
-        self.livrer_panel.etat.SetLabel(sauve + ".")
+        self.vues.presenter(self.doc.nom_fichier, sauve, self._modifie)
+        self.livrer_panel.presenter((
+            ("Problèmes", f"{len(problemes)} à corriger" if problemes
+             else "aucun parmi les contrôles effectués", not problemes,
+             CORRIGER),
+            ("Critères humains", f"{a_juger} à juger" if a_juger
+             else "tous jugés", not a_juger, JUGER),
+            ("Fichier", sauve.lower(), not self._modifie, None),
+            ("veraPDF", "pas de verdict pour cette version" if verdict is None
+             else "conforme PDF/UA" if verdict.conforme
+             else "non conforme PDF/UA", bool(verdict and verdict.conforme),
+             None)))
         pages = self.doc.nombre_pages
         self.document_panel.presenter(*self._conseil(), "\n".join((
             f"{pages} page{'s' if pages > 1 else ''}, "

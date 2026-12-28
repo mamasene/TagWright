@@ -1,5 +1,6 @@
 """
-L'aspect de TagWright : une page blanche, une marge sombre, un fil ambre.
+L'aspect de TagWright : un dossier. Un bandeau sombre, des intercalaires, une
+page blanche, et le fil de lecture.
 
 Les contrôles restent ceux de Windows, même quand on les peint (dessin.py). En contraste élevé, ou si Windows
 affiche les fenêtres sur fond sombre, on ne touche à aucune couleur.
@@ -18,8 +19,8 @@ OCRE = "#755000"
 VERT = "#1F6B3A"
 MARGE = "#EDF2F2"
 PAGE = "#FFFFFF"
-PETROLE = "#0B2E35"          # la barre des vues
-PETROLE_CLAIR = "#1D5059"    # la vue choisie
+PETROLE = "#0B2E35"          # le bandeau et ses onglets
+PETROLE_CLAIR = "#1D5059"    # l'onglet survolé
 AMBRE = "#FFC24B"            # le fil, sur fond sombre seulement
 GRIS = "#526A6F"             # contours, texte inactif
 

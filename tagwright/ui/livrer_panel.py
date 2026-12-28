@@ -1,20 +1,38 @@
-"""Vue « Livrer » : enregistrer, valider avec veraPDF, exporter le rapport."""
+"""Vue « Livrer » : ce qui manque encore, enregistrer, valider, rendre compte."""
 
 import wx
 
 from . import theme
+from .a11y import set_accessible_name
 
 
 class LivrerPanel(wx.Panel):
 
-    def __init__(self, parent, creer_verapdf, enregistrer, exporter):
-        """creer_verapdf : fonction(parent) -> VeraPDFPanel."""
+    def __init__(self, parent, creer_verapdf, enregistrer, exporter, aller):
+        """
+        creer_verapdf : fonction(parent) -> VeraPDFPanel.
+        aller : fonction(vue), pour finir ce qui ne l'est pas.
+        """
         super().__init__(parent)
+        self._vues = []
         s = wx.BoxSizer(wx.VERTICAL)
-        s.Add(theme.soustitre(self, "Enregistrer et rendre compte"), 0,
+        # Windows nomme une liste d'après le texte qui la précède.
+        s.Add(theme.soustitre(self, "Avant de livrer"), 0,
               wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
-        self.etat = wx.StaticText(self, label="")
-        s.Add(self.etat, 0, wx.EXPAND | wx.ALL, 8)
+        self.liste = wx.ListCtrl(self, style=(
+            wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.LC_NO_HEADER
+            | wx.BORDER_NONE))
+        for i, (nom, large) in enumerate((("Étape", 190), ("État", 300))):
+            self.liste.InsertColumn(i, nom, width=self.FromDIP(large))
+        theme.rangees(self.liste, 30)
+        theme.etirer(self.liste, 1)
+        self.liste.SetMinSize(self.FromDIP(wx.Size(-1, 4 * 31 + 4)))
+        set_accessible_name(self.liste, "Avant de livrer")
+        self.liste.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda e: (
+            self._vues[e.GetIndex()] is not None
+            and aller(self._vues[e.GetIndex()])))
+        s.Add(self.liste, 0, wx.EXPAND | wx.ALL, 8)
+
         ligne = wx.WrapSizer(wx.HORIZONTAL)
         self.b_enregistrer = theme.principal(
             wx.Button(self, label="Enregistrer sous…"))
@@ -24,9 +42,25 @@ class LivrerPanel(wx.Panel):
             bouton.Bind(wx.EVT_BUTTON, lambda _e, a=action: a(None))
             ligne.Add(bouton, 0, wx.RIGHT, 8)
         s.Add(ligne, 0, wx.LEFT | wx.RIGHT, 8)
-        s.AddSpacer(24)
+        s.AddSpacer(20)
         s.Add(theme.soustitre(self, "Valider avec veraPDF"), 0,
               wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         self.verapdf = creer_verapdf(self)
         s.Add(self.verapdf, 1, wx.EXPAND)
         self.SetSizer(s)
+
+    def presenter(self, lignes):
+        """lignes : (étape, état, fait ?, vue où la finir ou None)."""
+        self._vues = [vue for *_, vue in lignes]
+        for i, (etape, etat, fait, _) in enumerate(lignes):
+            if i == self.liste.GetItemCount():
+                self.liste.InsertItem(i, etape)
+            if self.liste.GetItemText(i, 1) != etat:
+                self.liste.SetItem(i, 1, etat)
+            self.liste.SetItemImage(i, theme.FAIT if fait else theme.A_VOIR)
+
+    def focus_liste(self):
+        if self.liste.GetFirstSelected() < 0 and self.liste.GetItemCount():
+            self.liste.Select(0)
+            self.liste.Focus(0)
+        self.liste.SetFocus()

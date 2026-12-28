@@ -127,7 +127,7 @@ Ce chiffre demande une lecture prudente :
 L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERFACE.md](INTERFACE.md). À faire avant l'installateur et la traduction : ils porteraient sinon sur des écrans qui vont changer.
 
 - [x] Corriger un problème sur place, puis passer au suivant (vue « À corriger », F3). Reste à l'essayer avec un lecteur d'écran.
-- [x] Remplacer les onglets par une liste de vues ; accueil et documents récents. Reste à l'essayer avec un lecteur d'écran.
+- [x] Une vue par moment du travail, accueil et documents récents. La liste de vues a été essayée avec NVDA, puis remplacée par des onglets redessinés, plus confortables.
 - [x] Juger les critères un par un (verdicts sous la liste) ; une seule vue pour livrer.
 - [x] Nouvel aspect, avec prise en charge du contraste élevé (lu au démarrage). Reste le thème sombre.
 - [x] Ranger les menus : « Corriger » et « Vérifier » remplacent « Outils ».
