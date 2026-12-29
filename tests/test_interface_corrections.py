@@ -307,6 +307,7 @@ def test_validation_en_arriere_plan_puis_annulee(ouvrir, monkeypatch):
                 raise verapdf.ValidationAnnulee
         return verapdf.RapportVeraPDF(
             conforme=True, empreinte=verapdf.empreinte_fichier(chemin))
+    monkeypatch.setattr(verapdf, "trouver_verapdf", lambda *_: "verapdf")
     monkeypatch.setattr(verapdf, "valider", valider)
 
     p._on_valider(None)
@@ -330,6 +331,7 @@ def test_document_modifie_pendant_la_validation(ouvrir, monkeypatch):
     from tagwright.core import verapdf
     f = ouvrir()
     p = f.verapdf_panel
+    monkeypatch.setattr(verapdf, "trouver_verapdf", lambda *_: "verapdf")
     monkeypatch.setattr(verapdf, "valider", lambda c, **_:
                         verapdf.RapportVeraPDF(
                             conforme=True,
