@@ -53,15 +53,6 @@ def set_accessible_name(window: wx.Window, name: str) -> None:
     On passe systématiquement par cette fonction pour ne jamais l'oublier.
     """
     window.SetName(name)
-    # GetAccessible peut être None selon la plateforme ; on reste défensif.
-    accessible = window.GetAccessible()
-    if accessible is not None:
-        try:
-            accessible.SetName(name)
-        except Exception:
-            # Certains contrôles ne supportent pas SetName sur l'objet
-            # accessible ; SetName sur la fenêtre suffit dans ce cas.
-            pass
 
 
 def touche_repetee(event) -> bool:

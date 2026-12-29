@@ -3,4 +3,3 @@
 #
 # veraPDF n'est pas un paquet Python : voir https://verapdf.org (Java requis).
 -e .
-Pillow>=10

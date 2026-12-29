@@ -63,7 +63,7 @@ def lire(nom: str, variable: str = "") -> str:
 
 
 def ecrire(nom: str, secret: str) -> None:
-    if not disponible():
+    if sys.platform != "win32":
         raise CoffreError("TagWright ne sait garder une clé que sous Windows.")
     octets = secret.encode("utf-16-le")
     tampon = ctypes.create_string_buffer(octets, len(octets))
@@ -79,7 +79,7 @@ def ecrire(nom: str, secret: str) -> None:
 
 
 def effacer(nom: str) -> None:
-    if disponible() and not _api().CredDeleteW(nom, _GENERIQUE, 0):
+    if sys.platform == "win32" and not _api().CredDeleteW(nom, _GENERIQUE, 0):
         erreur = ctypes.get_last_error()
         if erreur != _INTROUVABLE:
             raise CoffreError(

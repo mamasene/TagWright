@@ -12,5 +12,5 @@
 - Correction : l'emplacement d'un texte écrit avec l'opérateur PDF `"` était
   faux.
 
-Ce qui manque encore est dit dans [PLAN.md](PLAN.md). Gardez toujours une copie
+Ce qui manque encore est dit dans [le plan](https://github.com/mamasene/TagWright/blob/main/docs/PLAN.md). Gardez toujours une copie
 de vos documents.
