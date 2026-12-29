@@ -107,6 +107,9 @@ class ActionsCorriger:
         self.f.metadata_panel.reporter(avant, apres)
         return reussi
 
+    def proposer(self, p):
+        return self.f.assistant.proposer(p._noeud)
+
     def rendre_decoratif(self, p):
         noeud = p._noeud
         return self.f._executer(

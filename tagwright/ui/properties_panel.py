@@ -14,16 +14,16 @@ Tout est labellisé et utilisable au clavier pour NVDA.
 
 import wx
 from wx.lib.scrolledpanel import ScrolledPanel
-from . import theme
+from . import assistant, theme
 from .a11y import boite, indiquer, set_accessible_name
-from ..core import edition
+from ..core import edition, edition_texte
 
 
 class PropertiesPanel(ScrolledPanel):
 
     def __init__(self, parent, on_modifie=None, on_applique=None,
                  on_validation=None, on_editer=None, on_artefact=None,
-                 decrire=None):
+                 decrire=None, on_texte=None, on_proposer=None):
         super().__init__(parent)
         self._noeud = None
         self._on_modifie = on_modifie      # prévenir "document modifié"
@@ -31,6 +31,8 @@ class PropertiesPanel(ScrolledPanel):
         self._on_validation = on_validation  # quand la case validé change
         self._on_editer = on_editer        # exécuter une édition annulable
         self._on_decoratif = on_artefact   # rendre un élément décoratif
+        self._on_texte = on_texte          # modifier le texte affiché
+        self._on_proposer = on_proposer    # demander une description
         self._decrire = decrire            # dire où est l'élément, et comment
 
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -84,6 +86,15 @@ class PropertiesPanel(ScrolledPanel):
             wx.Button(self, label="A&ppliquer"))
         self.btn_appliquer.Bind(wx.EVT_BUTTON, self._on_appliquer)
         boutons.Add(self.btn_appliquer, 0, wx.RIGHT | wx.BOTTOM, 6)
+
+        self.btn_gemini = wx.Button(self, label="Proposer avec &Gemini")
+        self.btn_gemini.Bind(wx.EVT_BUTTON, lambda _e: self.proposer())
+        boutons.Add(self.btn_gemini, 0, wx.RIGHT | wx.BOTTOM, 6)
+
+        self.btn_texte = wx.Button(self, label="Modifier le te&xte…")
+        self.btn_texte.Bind(
+            wx.EVT_BUTTON, lambda _e: self._on_texte and self._on_texte())
+        boutons.Add(self.btn_texte, 0, wx.RIGHT | wx.BOTTOM, 6)
 
         self.btn_artefact = wx.Button(self, label="Rendre déc&oratif…")
         self.btn_artefact.Bind(wx.EVT_BUTTON, self._on_artefact)
@@ -168,6 +179,10 @@ class PropertiesPanel(ScrolledPanel):
     def _montrer_alt(self):
         """Hors des images, le champ disparaît, aussi de la tabulation."""
         montrer = self._attend_un_alt()
+        self.btn_gemini.Show(montrer)
+        self.btn_texte.Show(self._noeud is not None and not montrer
+                            and edition_texte.peut_etre_modifiable(
+                                self._noeud))
         self.lbl_alt.Show(montrer)
         self.champ_alt.Show(montrer)
         self.Layout()
@@ -184,6 +199,14 @@ class PropertiesPanel(ScrolledPanel):
             self._on_validation(self._noeud, valide)
 
     # ------------------------------------------------------------ actions
+    def proposer(self):
+        if self._on_proposer and self._attend_un_alt():
+            texte = self._on_proposer(self._noeud)
+            if texte:
+                assistant.remplir(self.champ_alt, texte)
+            else:
+                self.champ_alt.SetFocus()
+
     def _on_appliquer(self, event):
         if self._noeud is None:
             return

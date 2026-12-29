@@ -8,10 +8,10 @@ Ce plan s'appuie sur [l'audit du 27 décembre 2026](AUDIT.md). Les codes C1 à C
 
 Quatre règles valent pour toutes les versions :
 
-1. Ne jamais modifier l'apparence ou le texte d'un document. Chaque opération est vérifiée, puis annulée en cas d'écart.
+1. Ne jamais modifier l'apparence ou le texte d'un document sans que l'auditeur l'ait demandé, mot pour mot. Chaque opération est vérifiée, puis annulée en cas d'écart.
 2. Ne jamais annoncer « aucun problème » sans dire ce qui n'a pas été contrôlé.
 3. L'automatisme propose, l'auditeur décide.
-4. Les documents restent sur la machine de l'utilisateur.
+4. Les documents restent sur la machine de l'utilisateur. Seule exception, à sa demande et image par image : l'assistant Gemini.
 
 Hors périmètre avant la version 1.0 : éditeur graphique de PDF, service en ligne, conversion depuis Word.
 
@@ -115,8 +115,12 @@ Ce chiffre demande une lecture prudente :
 - [x] Commandes `tagwright audit`, `tagwright fix` et `tagwright report`, avec codes de retour stables.
 - [x] Traitement d'un dossier complet et tableau de bord des résultats.
 - [x] API Python documentée ; schéma JSON versionné.
-- [ ] Version portable pour Windows : `outils/compiler.py`.
-- [ ] Installateur Windows signé et paquet PyPI. Vérifier le nom avant publication.
+- [x] Version portable pour Windows : `outils/compiler.py`.
+- [x] Installateur Windows, avec Inno Setup.
+- [ ] Le signer : voir [SIGNATURE.md](SIGNATURE.md). Demande un certificat au nom du responsable du projet.
+- [ ] Paquet PyPI. Vérifier le nom avant publication.
+- [x] Modifier le texte d'un élément (F2), avec contrôle du reste de la page.
+- [x] Textes alternatifs proposés par Gemini : facultatifs, avec la clé de l'utilisateur, toujours relus.
 - [ ] Installation de veraPDF avec contrôle de la somme de contrôle ou de la signature.
 - [ ] Interface traduisible, en français et en anglais.
 - [ ] Journal local consultable, sans contenu de document ni télémétrie.
@@ -135,6 +139,21 @@ L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERF
 - [x] Un aspect propre à TagWright : le fil de lecture, montré sur la vraie page.
 - [ ] Faire essayer par trois auditeurs.
 
+## Ce qui manque encore pour un auditeur professionnel
+
+Par ordre d'utilité, d'après l'état de la version 0.5.0b2.
+
+1. **Rechercher dans le document** (Ctrl+F) : aller à un mot, un rôle ou un problème. Indispensable au-delà de vingt pages.
+2. **Suivi de l'audit** : comparer deux versions d'un document, pour montrer ce qui est corrigé, ce qui reste et ce qui est nouveau.
+3. **Rapport à remettre au client** : nom du client, périmètre, échantillon, déclaration et taux de conformité, export Word et tableur.
+4. **Documents numérisés** : reconnaissance du texte. Aujourd'hui TagWright les signale, sans pouvoir les corriger.
+5. **Ouvrir un PDF protégé** quand on en connaît le mot de passe.
+6. **Langue des passages et ordre de lecture** : aider à les juger, au lieu de seulement les montrer.
+7. **Décrire toutes les images à la suite** avec l'assistant, en validant chacune.
+8. **Texte** : rechercher et remplacer, écriture de droite à gauche, texte sur deux pages.
+9. **Tableaux repérés par leurs traits**, et formulaires à créer.
+10. **Programme signé, mises à jour signalées, interface en anglais.**
+
 ## Étape 5. Version 1.0 et vie du projet
 
 - [ ] `CONTRIBUTING`, code de conduite, `SECURITY`, modèles de tickets, journal des versions.
@@ -150,7 +169,7 @@ L'analyse, la nouvelle organisation et l'ordre de réalisation sont dans [INTERF
 
 - Profil PDF/UA-2, puis protocole Matterhorn 2.0 lorsqu'il sera publié.
 - OCR des documents scannés avec OCRmyPDF.
-- Suggestions de textes alternatifs par IA : optionnelles, désactivées par défaut, modèle local proposé en premier, toujours relues par un humain.
+- Textes alternatifs par un modèle local, sans rien envoyer sur Internet.
 - Versions macOS et Linux testées avec VoiceOver et Orca.
 
 ## Architecture cible

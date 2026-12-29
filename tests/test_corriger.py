@@ -381,3 +381,39 @@ def test_la_fenetre_n_est_pas_recomposee(vue):
     while element is not None:
         assert not element.IsDoubleBuffered()
         element = element.GetParent()
+
+
+def test_proposition_de_gemini(vue, monkeypatch):
+    """Elle remplit le champ ; rien n'est écrit dans le PDF sans l'auditeur."""
+    from tagwright.core import gemini
+    flux, preparer = _images()
+    f, p = vue(flux)
+    preparer(f)
+    _aller_a(p, "IMG-01")
+    assert p.b_gemini.IsShown()
+    envois = []
+    monkeypatch.setattr(gemini, "cle", lambda: "x")
+    monkeypatch.setattr(gemini, "decrire", lambda *a: envois.append(a)
+                        or "Une carte du parc")
+    noeud = p._courant._noeud
+    p.proposer()
+    assert p.texte.GetValue() == "Une carte du parc"
+    assert not noeud.alt
+    assert envois[0][0].startswith(b"\x89PNG")
+    p.appliquer()
+    assert "Une carte du parc" in str(f.doc._pdf.get_object(noeud._objgen).Alt)
+
+
+def test_gemini_demande_l_accord(vue, monkeypatch):
+    from tagwright.core import gemini
+    from tagwright.ui import main_frame
+    flux, preparer = _images()
+    f, p = vue(flux)
+    preparer(f)
+    _aller_a(p, "IMG-01")
+    monkeypatch.setattr(gemini, "cle", lambda: "x")
+    monkeypatch.setattr(gemini, "decrire",
+                        lambda *a: pytest.fail("envoyé sans accord"))
+    monkeypatch.setattr(main_frame.wx, "MessageBox", lambda *a, **k: wx.NO)
+    p.proposer()
+    assert p.texte.GetValue() == ""

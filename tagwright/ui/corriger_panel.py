@@ -12,7 +12,7 @@ import wx
 
 from ..core import edition, regles, remedes
 from ..core.structure import ERREUR
-from . import theme
+from . import assistant, theme
 from .a11y import (
     announce, indiquer, set_accessible_name, touche_repetee)
 from .apercu_panel import ApercuPanel
@@ -112,6 +112,8 @@ class CorrigerPanel(wx.Panel):
         boutons = wx.WrapSizer(wx.HORIZONTAL)
         self.b_appliquer = theme.principal(self._bouton(
             boutons, "Appli&quer et continuer", self.appliquer))
+        self.b_gemini = self._bouton(boutons, "Proposer avec &Gemini",
+                                     self.proposer)
         self.b_outil = theme.principal(self._bouton(
             boutons, "Corriger…", self._ouvrir_outil))
         self.b_decoratif = self._bouton(boutons, "I&mage décorative",
@@ -196,6 +198,7 @@ class CorrigerPanel(wx.Panel):
         elif self.role.IsShown():
             self.role.SetStringSelection(r.valeur)
         self.b_appliquer.Show(genre in remedes.SAISIES)
+        self.b_gemini.Show(genre == remedes.ALT)
         self.b_outil.Show(genre in (remedes.OUTIL, remedes.OPTION_TITRE))
         if self.b_outil.IsShown():
             self.b_outil.SetLabel(r.libelle)
@@ -288,6 +291,18 @@ class CorrigerPanel(wx.Panel):
             return
         self._faire(lambda: self._actions.appliquer(
             self._courant, self._remede, valeur.strip()), "Appliqué")
+
+    def proposer(self):
+        """Remplit le champ ; l'auditeur relit, puis applique."""
+        self.repos.finir()
+        if self._remede.genre != remedes.ALT:
+            announce("Choisissez d'abord une image sans texte alternatif.")
+            return
+        texte = self._actions.proposer(self._courant)
+        if texte:
+            assistant.remplir(self.texte, texte)
+        else:
+            self.focus_correction()
 
     def _ouvrir_outil(self):
         if self._remede.genre == remedes.OPTION_TITRE:

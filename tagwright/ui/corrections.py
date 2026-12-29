@@ -90,6 +90,70 @@ class Corrections:
     def _nommer(n) -> str:
         return f"{n.role} : {n.texte[:80]}" if n.texte else n.role
 
+    # --------------------------------------------------------------- texte
+    def _noeud_a(self, chemin):
+        noeud = self.f._rapport.racine
+        for rang in (int(r) for r in chemin.split("/") if r):
+            if noeud is None or rang >= len(noeud.enfants):
+                return None
+            noeud = noeud.enfants[rang]
+        return noeud
+
+    def modifier_texte(self):
+        """Seule opération qui change ce qu'on voit dans le document."""
+        from ..core.edition_texte import TexteNonModifiable
+        from .texte_dialog import TexteDialog
+        noeud = self._choisi()
+        if not noeud:
+            return
+        chemin, saisi = noeud._chemin, None
+        while True:
+            try:
+                texte = self.doc.texte_modifiable(noeud._obj)
+            except TexteNonModifiable as e:
+                self._dire(f"TagWright ne peut pas modifier ce texte : {e}",
+                           "Modifier le texte")
+                return
+            except Exception as e:
+                self._dire(f"Ce texte n'a pas pu être lu : {e}",
+                           "Modifier le texte")
+                return
+            with TexteDialog(self.f, noeud.role,
+                             texte if saisi is None else saisi) as dlg:
+                if dlg.ShowModal() != wx.ID_OK:
+                    return
+                saisi = dlg.resultat()
+            if " ".join(saisi.split()) == texte:
+                return
+            refus = None
+            try:
+                fait = executer_avec_attente(
+                    self.f, "Modification du texte et contrôle de chaque "
+                    "page…", lambda n=noeud, s=saisi:
+                    self.doc.modifier_texte(n._obj, s))
+            except Exception as e:
+                refus = e
+            # Le document a été relu, même en cas de refus.
+            self.f._recharger_structure()
+            self.f._selectionner_chemin(chemin)
+            if refus is None:
+                break
+            debut = "Le texte n'a pas été modifié : " \
+                if isinstance(refus, TexteNonModifiable) else ""
+            self._dire(f"{debut}{refus}", "Modifier le texte")
+            noeud = self._noeud_a(chemin)
+            if noeud is None:
+                return
+        self.f._marquer_modifie()
+        message = "Texte modifié."
+        if fait["polices"]:
+            message += (" Une police proche remplace celle du document pour "
+                        "les mots dont il lui manquait des lettres.")
+        if noeud.type.startswith("H") and signets.compter(self.doc._pdf):
+            message += " Pensez à recréer les signets."
+        self.f.SetStatusText(message)
+        wx.CallAfter(announce, message)
+
     # --------------------------------------------------------------- arbre
     def deplacer(self, avant):
         noeud = self._choisi()

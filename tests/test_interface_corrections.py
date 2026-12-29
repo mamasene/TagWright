@@ -709,3 +709,43 @@ def test_echap_quitte_les_verdicts(ouvrir, monkeypatch):
     e.SetKeyCode(wx.WXK_ESCAPE)
     p.ProcessEvent(e)
     assert vus == [1]
+
+
+def test_modifier_le_texte(ouvrir, monkeypatch):
+    from tagwright.ui import texte_dialog
+    f = ouvrir()
+    _choisir(f, 1)
+    vus = []
+
+    def saisir(dlg):
+        vus.append(dlg.texte.GetValue())
+        dlg.texte.SetValue("Premier passage")
+    _repondre(monkeypatch, texte_dialog.TexteDialog, wx.ID_OK, saisir)
+    f.corrections.modifier_texte()
+    _laisser_faire()
+    assert vus == ["Premier paragraphe"]
+    assert [n.texte for n in _document(f).enfants] == [
+        "Titre", "Premier passage", "Deuxieme paragraphe", "Troisieme"]
+    assert f.tree_panel.noeud_choisi().texte == "Premier passage"
+    assert f._modifie
+    # Les aperçus montrent le nouveau texte, pas le fichier du disque.
+    assert f.apercu._donnees == f.corriger_panel.apercu._donnees is not None
+    f._annuler_ou_retablir(True)
+    assert _document(f).enfants[1].texte == "Premier paragraphe"
+
+
+def test_texte_trop_long_puis_corrige(ouvrir, monkeypatch):
+    from tagwright.ui import texte_dialog
+    f = ouvrir()
+    _choisir(f, 1)
+    saisies = iter(["long " * 400, "Court"])
+    vus = []
+
+    def saisir(dlg):
+        vus.append(dlg.texte.GetValue())
+        dlg.texte.SetValue(next(saisies))
+    _repondre(monkeypatch, texte_dialog.TexteDialog, wx.ID_OK, saisir)
+    f.corrections.modifier_texte()
+    assert any("trop long" in m for m in f.messages)
+    assert vus[1].startswith("long long")          # la saisie n'est pas perdue
+    assert _document(f).enfants[1].texte == "Court"

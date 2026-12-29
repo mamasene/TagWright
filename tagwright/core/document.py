@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import pikepdf
 
-from . import contenu, contraste, garde_fou
+from . import contenu, contraste, edition_texte, garde_fou
 from . import metadata as meta_mod
 from .structure import lire_arbre
 from .validations import Validations
@@ -55,6 +55,9 @@ class Document:
         # alors plus ceux du fichier sur le disque.
         self.numeros_du_disque = True
         self._structure_modifiee = False
+        # Vrai dès qu'un texte a changé : le fichier du disque ne montre alors
+        # plus ce que montre le document ouvert.
+        self.aspect_modifie = False
 
     # --------------------------------------------------------------- état
     @property
@@ -115,8 +118,8 @@ class Document:
 
     def contrastes(self) -> contraste.Contrastes:
         """
-        contraste.mesurer(), gardé jusqu'à la fermeture : TagWright ne change
-        jamais l'apparence des pages.
+        contraste.mesurer(), gardé tant qu'aucun texte ne change : c'est la
+        seule opération qui touche à l'apparence des pages.
         """
         pages = self.analyse()[0]
         if self._contrastes is None:
@@ -193,6 +196,35 @@ class Document:
         self.memoriser(avant, libelle)
         return resultat
 
+    def texte_modifiable(self, element) -> str:
+        """Le texte d'un élément ; lève TexteNonModifiable si on ne peut pas
+        le changer."""
+        self._exiger_ouvert()
+        return edition_texte.lire(self._pdf, contenu.octets(self._pdf),
+                                  element, self.analyse()[0]).texte
+
+    def modifier_texte(self, element, nouveau: str) -> dict:
+        """
+        Change le texte d'un élément. Seule opération qui modifie ce qu'on
+        voit : le reste de la page, et les autres pages, sont contrôlés.
+        """
+        avant = self.capturer()
+        valides = self._objets_valides()
+        pages = self.analyse()[0]
+        try:
+            fait = edition_texte.modifier(
+                self._pdf, avant.donnees, element, pages, nouveau)
+            edition_texte.controler(
+                avant.donnees, contenu.octets(self._pdf), fait)
+        except Exception:
+            self._restaurer(avant)
+            raise
+        self._analyse = self._contrastes = None
+        self._structure_modifiee = self.aspect_modifie = True
+        self._suivre_validations(valides)
+        self.memoriser(avant, "Modifier un texte")
+        return fait
+
     def executer_par_page(self, libelle: str, operation):
         """
         Comme executer(), avec operation(pdf, pages exclues) : si des pages
@@ -236,6 +268,8 @@ class Document:
         self._pdf.close()
         self._pdf = nouveau
         self._analyse = None
+        if self.aspect_modifie:
+            self._contrastes = None
         self.numeros_du_disque = False
         self._structure_modifiee = True
         self.validations.remplacer(etat.validations)

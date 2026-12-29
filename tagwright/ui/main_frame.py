@@ -13,7 +13,7 @@ import wx
 from .. import __version__
 from ..core.mots import accorder
 from ..core.document import Document, DocumentError
-from ..core import contraste, reglages
+from ..core import contenu, contraste, reglages
 from ..core.regles import BLOQUANT
 from ..core.structure import ERREUR, lire_structure
 from .tag_tree_panel import TagTreePanel
@@ -28,6 +28,7 @@ from .corriger_panel import CorrigerPanel
 from .verapdf_panel import VeraPDFPanel
 from .a11y import boite, announce, indiquer
 from .apercu_panel import ApercuPanel
+from .assistant import Assistant
 from .attente import executer_avec_attente
 from .corrections import Corrections
 from .fil_panel import icone
@@ -55,6 +56,8 @@ ID_LISTES = wx.NewIdRef()
 ID_SIGNETS = wx.NewIdRef()
 ID_CONTRASTES = wx.NewIdRef()
 ID_DOSSIER = wx.NewIdRef()
+ID_GEMINI = wx.NewIdRef()
+ID_PROPOSER = wx.NewIdRef()
 ID_ZONE_SUIVANTE = wx.NewIdRef()
 ID_ZONE_PRECEDENTE = wx.NewIdRef()
 
@@ -98,6 +101,7 @@ class MainFrame(wx.Frame):
         self._lecture_a_jour = False
         self._fil_a_jour = True             # rien à dessiner sans document
         self.corrections = Corrections(self)
+        self.assistant = Assistant(self)
 
         self._ids_vues = {rang: wx.NewIdRef() for rang, _, _ in VUES}
         self._construire_menus()
@@ -151,6 +155,8 @@ class MainFrame(wx.Frame):
             ID_ANNULER, "&Annuler\tCtrl+Z")
         self._item_retablir = menu_edition.Append(
             ID_RETABLIR, "&Rétablir\tCtrl+Y")
+        menu_edition.AppendSeparator()
+        menu_edition.Append(ID_GEMINI, "Assistant &Gemini…")
         barre.Append(menu_edition, "É&dition")
         self.Bind(wx.EVT_MENU_OPEN, self._sur_ouverture_menu)
 
@@ -167,6 +173,8 @@ class MainFrame(wx.Frame):
                 (ID_FIGURE_SUIVANTE,
                  "&Figure suivante sans texte alternatif\tCtrl+G"),
                 (ID_FOCUS_ALT, "Éditer le te&xte alternatif\tCtrl+E"),
+                (ID_PROPOSER, "&Proposer un texte alternatif avec Gemini"
+                              "\tCtrl+Shift+G"),
                 (ID_ARTEFACTS, "&Images et éléments décoratifs…"),
                 (ID_TABLEAUX, "Corriger les &tableaux…"),
                 (ID_LIENS, "&Liens et champs de formulaire…"),
@@ -237,7 +245,9 @@ class MainFrame(wx.Frame):
                 (ID_LISTES, self.corrections.detecter_listes),
                 (ID_LIENS, self.corrections.liens),
                 (ID_SIGNETS, self.corrections.signets),
-                (ID_CONTRASTES, self._voir_couleurs)):
+                (ID_CONTRASTES, self._voir_couleurs),
+                (ID_GEMINI, self.assistant.regler),
+                (ID_PROPOSER, self._proposer_un_alt)):
             self.Bind(wx.EVT_MENU, lambda _e, a=action: a(), id=identifiant)
 
     def _menu_structure(self, raccourcis=True):
@@ -248,6 +258,8 @@ class MainFrame(wx.Frame):
         c = self.corrections
         menu = wx.Menu()
         for ligne in (
+                ("Modifier le &texte…", "F2", c.modifier_texte),
+                None,
                 ("&Monter avant le précédent", "Alt+Shift+Up",
                  lambda: c.deplacer(True)),
                 ("&Descendre après le suivant", "Alt+Shift+Down",
@@ -348,6 +360,8 @@ class MainFrame(wx.Frame):
         self.props_panel = PropertiesPanel(
             self.droite,
             decrire=self.corrections.decrire,
+            on_texte=self.corrections.modifier_texte,
+            on_proposer=self.assistant.proposer,
             on_modifie=self._marquer_modifie,
             on_applique=self._sur_edition_appliquee,
             on_validation=self._sur_validation,
@@ -609,6 +623,11 @@ class MainFrame(wx.Frame):
         self.apercu.ouvrir(self.doc.chemin)
         self.couleurs_panel.charger(getattr(contrastes, "mesures", ()))
         self._charger_audit()
+        if self.doc.aspect_modifie:
+            donnees = contenu.octets(self.doc._pdf)
+            for apercu in (self.apercu, self.corriger_panel.apercu,
+                           self.document_panel.fil):
+                apercu.actualiser(donnees)
         self.vues.ouvert(True)
         if self.vues.GetSelection() == LECTURE:
             self._charger_lecture()
@@ -1263,6 +1282,18 @@ class MainFrame(wx.Frame):
         else:
             announce("Aucune figure sans texte alternatif. Tout est décrit.")
             self.SetStatusText("Aucune figure sans texte alternatif restante.")
+
+    def _proposer_un_alt(self):
+        if not self.doc.est_ouvert:
+            self._dire_aucun_doc()
+        elif self.vues.GetSelection() == CORRIGER:
+            self.corriger_panel.proposer()
+        elif self.props_panel._attend_un_alt():
+            self.vues.SetSelection(STRUCTURE)
+            self.props_panel.proposer()
+        else:
+            announce("Choisissez d'abord une image. Ctrl+G va à la prochaine "
+                     "image à décrire.")
 
     def _sur_focus_alt(self, event):
         if not self.doc.est_ouvert:

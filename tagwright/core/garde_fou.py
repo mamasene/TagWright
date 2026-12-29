@@ -43,13 +43,47 @@ class EmpreintePage:
     image: str
 
 
-def empreintes(donnees: bytes, echelle: float = 1.0) -> list:
-    """Empreinte de chaque page d'un document enregistré."""
+def empreintes(donnees: bytes, echelle: float = 1.0, sauf=None) -> list:
+    """
+    Empreinte de chaque page d'un document enregistré. sauf : l'index d'une
+    page à ne pas dessiner, contrôlée autrement.
+    """
     with PDFIUM:
-        return _empreintes(donnees, echelle)
+        return _empreintes(donnees, echelle, sauf)
 
 
-def _empreintes(donnees, echelle):
+def differe_hors_de(avant, apres, page, boites, cadre) -> bool:
+    """
+    Vrai si l'image de la page a changé en dehors de ces boîtes. Elles sont
+    données, comme le cadre (la partie visible), dans le repère de
+    contenu.Page.
+    """
+    import pypdfium2
+    from PIL import ImageChops, ImageDraw
+    echelle, images = 1.5, []
+    with PDFIUM:
+        for donnees in (avant, apres):
+            document = pypdfium2.PdfDocument(donnees)
+            try:
+                image = document[page].render(scale=echelle).to_pil()
+            finally:
+                document.close()
+            image = image.convert("RGB")
+            dessin = ImageDraw.Draw(image)
+            for x0, y0, x1, y1 in boites:
+                dessin.rectangle(
+                    [(x0 - cadre[0]) * echelle, (cadre[3] - y1) * echelle,
+                     (x1 - cadre[0]) * echelle, (cadre[3] - y0) * echelle],
+                    fill="white")
+            images.append(image)
+    if images[0].size != images[1].size:
+        return True
+    ecart = ImageChops.difference(*images).convert("L")
+    # Une place arrondie au millième change un peu le bord des lettres.
+    return ecart.point(lambda v: 255 if v > 40 else 0).getbbox() is not None
+
+
+def _empreintes(donnees, echelle, sauf):
     try:
         import pypdfium2
     except ImportError as e:
@@ -67,6 +101,9 @@ def _empreintes(donnees, echelle):
             raise ControleImpossible("nombre de pages incohérent")
         resultat = []
         for i, affichages in enumerate(textes):
+            if i == sauf:
+                resultat.append(EmpreintePage("", ""))
+                continue
             try:
                 image = document[i].render(scale=echelle)
             except Exception as e:

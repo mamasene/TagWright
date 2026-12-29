@@ -15,6 +15,7 @@ dependencies = [
     "pdfminer.six>=20221105",
     # Contrôle du rendu avant/après : sans lui, le balisage est refusé.
     "pypdfium2>=5",
+    "Pillow>=10",
     # Pas de paquet précompilé pour Linux sur PyPI : l'installer via la
     # distribution. Le noyau (tagwright.core) fonctionne sans.
     "wxPython>=4.2.5; sys_platform != 'linux'",

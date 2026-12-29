@@ -54,9 +54,14 @@ class ApercuPanel(wx.Panel):
     AcceptsFocusFromKeyboard = AcceptsFocus
 
     def ouvrir(self, chemin):
-        """TagWright ne change jamais l'apparence : le fichier suffit."""
+        """Le fichier suffit, tant qu'aucun texte n'a été modifié."""
         self._chemin, self._page = chemin, None
         self._donnees, self._images = None, {}
+        self.Refresh()
+
+    def actualiser(self, donnees):
+        """Après la modification d'un texte : le document tel qu'il est."""
+        self._donnees, self._images = donnees, {}
         self.Refresh()
 
     def montrer(self, page, boite):

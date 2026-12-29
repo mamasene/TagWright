@@ -2,7 +2,7 @@
 
 Éditeur de PDF accessible, pensé pour NVDA dès le départ.
 
-**Version actuelle : 0.5.0b1, version de test.** Gardez toujours une copie de vos
+**Version actuelle : 0.5.0b2, version de test.** Gardez toujours une copie de vos
 documents.
 
 > **Balisage automatique : expérimental.** TagWright compare le texte, sa
@@ -56,6 +56,22 @@ document ouvert.
 - les nœuds à problème sont aussi affichés en rouge ;
 - le panneau de propriétés montre le rôle, le libellé, l'emplacement, le texte
   alternatif et les problèmes de l'élément sélectionné.
+
+**Modifier un texte** (F2, dans la vue Structure) : corrige un paragraphe, un
+titre ou une cellule. La police, la taille et la couleur sont gardées et les mots
+repassent à la ligne. C'est la seule opération qui change ce qu'on voit :
+TagWright contrôle que tout le reste de la page est identique, et refuse un texte
+qui n'a pas la place. Si une lettre manque à la police du PDF, une police proche
+de Windows écrit le mot. Pas encore pris en charge : l'écriture de droite à
+gauche et le texte partagé entre plusieurs pages.
+
+**Assistant Gemini** (menu Édition, facultatif) : avec votre propre clé, Gemini
+propose le texte alternatif d'une image ; vous le relisez avant de l'appliquer.
+TagWright n'envoie que l'image choisie et, si vous l'acceptez, le texte voisin,
+après votre accord pour chaque document. Il demande à Google de ne rien
+conserver. Votre clé est chiffrée par Windows. Avec une clé gratuite, Google peut
+utiliser et relire ce qu'il reçoit : pour des documents confidentiels, prenez une
+clé payante, ou n'utilisez pas l'assistant.
 
 **Vue À juger** (Ctrl+3) : une liste, et deux contenus au choix dans « Afficher » :
 - **Critères à juger** : les critères du RAPDF 1.1. Entrée va aux
@@ -120,7 +136,7 @@ Document ne font pas partie de cet historique.
 **Aide pour les images en série** : « Corriger > Figure suivante sans texte
 alternatif » (Ctrl+G) saute directement à la prochaine image non décrite ;
 Ctrl+E place le focus sur le champ texte alternatif. Pour un document comme
-un catalogue plein d'images, on enchaîne ainsi Ctrl+G, saisie, Appliquer,
+un rapport très illustré, on enchaîne ainsi Ctrl+G, saisie, Appliquer,
 Ctrl+G… très vite.
 
 ### Modifier l'arbre
@@ -183,7 +199,18 @@ remplacement lors d'une session suivante met ce `.bak` à jour.
 
 ---
 
-## Installation (une seule fois)
+## Installer sous Windows
+
+Téléchargez `TagWright-…-installation.exe` depuis la
+[page des versions](https://github.com/mamasene/TagWright/releases), puis
+ouvrez-le. Python n'est pas nécessaire. Le `.zip` contient la même chose, sans
+installation.
+
+Le programme n'est pas encore signé : Windows affiche « Windows a protégé votre
+ordinateur ». Choisissez « Informations complémentaires », puis « Exécuter quand
+même ». L'empreinte de chaque fichier est publiée avec lui.
+
+## Installer depuis le code source
 
 Dans un terminal ouvert dans le dossier `TagWright` :
 
@@ -432,6 +459,8 @@ avant de créer. Si la zone contient déjà un lien balisé, créez le tableau d
 
 - **Ctrl+O** : ouvrir un PDF
 - **Ctrl+R** : (ré)analyser l'accessibilité
+- **F2** : modifier le texte de l'élément choisi dans l'arbre
+- **Ctrl+Maj+G** : demander à Gemini un texte alternatif pour l'image choisie
 - **Ctrl+G** : aller à la figure suivante sans texte alternatif
 - **Ctrl+E** : éditer le texte alternatif de l'élément sélectionné
 - **Ctrl+S** : remplacer le fichier d'origine (confirmation, copie `.bak`)

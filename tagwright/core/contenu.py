@@ -112,6 +112,11 @@ class _Interprete(PDFPageInterpreter):
         self.device.ouvrir("texte")
         super().do_TJ(seq)
 
+    def do__w(self, aw, ac, s):
+        # pdfminer oublie que cet opérateur passe d'abord à la ligne.
+        self.do_T_a()
+        super().do__w(aw, ac, s)
+
     def do_Do(self, xobjid_arg):
         self.device.ouvrir("objet")
         self.device.profondeur += 1
@@ -130,14 +135,14 @@ def octets(pdf: pikepdf.Pdf) -> bytes:
     return tampon.getvalue()
 
 
-def lire_affichages(donnees: bytes) -> list:
+def lire_affichages(donnees: bytes, numeros=None) -> list:
     """
     Pour chaque page, la liste des Affichage dans l'ordre du flux, ou None si
-    la page est illisible.
+    la page est illisible. numeros : les index des pages à lire, sinon toutes.
     """
     pages = []
     ressources = PDFResourceManager()
-    for page in PDFPage.get_pages(io.BytesIO(donnees),
+    for page in PDFPage.get_pages(io.BytesIO(donnees), numeros,
                                   check_extractable=False):
         lecteur = _Lecteur(ressources)
         try:
@@ -246,6 +251,13 @@ def _repere_initial(page):
     if rotation == 270:
         return (0, 1, -1, 0, y1, -x0), y1 - y0, x1 - x0
     return (1, 0, 0, 1, -x0, -y0), x1 - x0, y1 - y0
+
+
+def cadre_visible(page) -> tuple:
+    """La partie visible de la page (CropBox), dans le repère de Page."""
+    matrice = _repere_initial(page)[0]
+    x0, y0, x1, y1 = (float(v) for v in page.cropbox)
+    return _boite([_point(matrice, x, y) for x in (x0, x1) for y in (y0, y1)])
 
 
 def mcid_de(operandes, ressources):
